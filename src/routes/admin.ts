@@ -1,6 +1,6 @@
 import { Router, type Response } from "express";
 import { requireRole, AuthRequest } from "../middleware/auth.ts";
-import { db, pool } from "../db/index.ts";
+import { db, pool, pglite, isDatabaseConfigured, getActiveDatabaseEnvInfo } from "../db/index.ts";
 import { platformFeeConfigs, auditLogs, bookings, bookingFinancialSnapshots, users, customRoles, sitterProfiles, adsenseConfigs, runtimeEnvironmentConfigs } from "../db/schema.ts";
 import { desc, eq, and, gte, lte, sql } from "drizzle-orm";
 import { adminAuth } from "../lib/firebase-admin.ts";
@@ -9,6 +9,7 @@ import { hashPassword } from "../lib/server-auth.ts";
 import { SystemMetricsService } from "../services/SystemMetricsService.ts";
 import { OwaspAuditService } from "../services/OwaspAuditService.ts";
 import { officeAgentService, type AgentId } from "../services/OfficeAgentService.ts";
+import { getSupabaseConfigSummary, isSupabaseSdkConfigured } from "../lib/supabase.ts";
 
 export const adminRouter = Router();
 
@@ -1030,14 +1031,40 @@ adminRouter.get("/environment", requireRole(["ADMIN"]), async (req: AuthRequest,
         key: "DATABASE_URL",
         name: "PostgreSQL Database Connection String",
         category: "Database & Storage",
-        description: "Connection URI for the production PostgreSQL database (Supabase Connection Pooler / Cloud SQL) storing users, bookings, rate cards, and audit logs.",
+        description: "Connection URI for the production PostgreSQL database (auto-injected as POSTGRES_URL by Vercel Supabase Marketplace, or set manually as DATABASE_URL).",
         required: true,
         setupGuideUrl: "https://supabase.com/docs/guides/database/connecting-to-postgres",
-        isConfigured: Boolean(process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.SUPABASE_DATABASE_URL),
-        maskedValue: maskValue(process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.SUPABASE_DATABASE_URL, 8),
-        runtimeOverride: null,
+        isConfigured: Boolean(getActiveDatabaseEnvInfo()),
+        maskedValue: maskValue(getActiveDatabaseEnvInfo()?.value, 8),
+        runtimeOverride: getActiveDatabaseEnvInfo() ? `Active via ${getActiveDatabaseEnvInfo()!.key}` : null,
         targetFile: ".env / Vercel Environment Variables",
-        hint: "Use the Supabase Transaction Pooler URI (port 6543, *.pooler.supabase.com) for Vercel Free Tier IPv4 compatibility.",
+        hint: "Add Supabase via Vercel Marketplace (auto-sets POSTGRES_URL), or paste your Supabase Transaction Pooler URI (port 6543).",
+      },
+      {
+        key: "SUPABASE_URL",
+        name: "Supabase Project URL & API Keys",
+        category: "Database & Storage",
+        description: "Official Supabase REST URL and keys injected automatically when linking Supabase via Vercel Optional Integrations or Storage Marketplace.",
+        required: false,
+        setupGuideUrl: "https://vercel.com/marketplace/supabase",
+        isConfigured: isSupabaseSdkConfigured(),
+        maskedValue: getSupabaseConfigSummary().urlPreview || null,
+        runtimeOverride: getSupabaseConfigSummary().sdkReady ? "SDK Ready (@supabase/supabase-js)" : null,
+        targetFile: "Vercel Supabase Marketplace Integration",
+        hint: "Automatically populated when you click Add Supabase in Vercel Optional Integrations or Storage.",
+      },
+      {
+        key: "JWT_SECRET",
+        name: "Session Signing Secret",
+        category: "Authentication & Security",
+        description: "HMAC SHA-256 secret used to sign email/password login tokens on Vercel Serverless Functions.",
+        required: true,
+        setupGuideUrl: "https://vercel.com/docs/projects/environment-variables",
+        isConfigured: Boolean(process.env.JWT_SECRET && process.env.JWT_SECRET !== "pawshield_super_secure_jwt_secret_key_2026_dev" && process.env.JWT_SECRET !== "change_this_to_a_long_random_secret_string"),
+        maskedValue: process.env.JWT_SECRET ? maskValue(process.env.JWT_SECRET) : "Using dev fallback",
+        runtimeOverride: null,
+        targetFile: "Vercel Environment Variables",
+        hint: "Set a unique random 32+ character string in Vercel Project Settings -> Environment Variables before going live.",
       },
       {
         key: "FIREBASE_CONFIG",
@@ -1050,7 +1077,7 @@ adminRouter.get("/environment", requireRole(["ADMIN"]), async (req: AuthRequest,
         maskedValue: "ai-studio-pawshield-••••••••",
         runtimeOverride: null,
         targetFile: "firebase-applet-config.json / .env",
-        hint: "Provisioned and wired into client auth and admin token validation middleware.",
+        hint: "If using Google Sign-In on Vercel, add your *.vercel.app domain under Firebase Auth -> Settings -> Authorized domains.",
       },
       {
         key: "KRAWL_HONEYPOT_ENABLED",
@@ -1067,15 +1094,91 @@ adminRouter.get("/environment", requireRole(["ADMIN"]), async (req: AuthRequest,
       },
     ];
 
+    const dbEnvInfo = getActiveDatabaseEnvInfo();
+    const supabaseSummary = getSupabaseConfigSummary();
+    const jwtConfigured = Boolean(
+      process.env.JWT_SECRET &&
+      process.env.JWT_SECRET !== "pawshield_super_secure_jwt_secret_key_2026_dev" &&
+      process.env.JWT_SECRET !== "change_this_to_a_long_random_secret_string"
+    );
+
     res.json({
       environment: process.env.NODE_ENV || "development",
       totalVariables: envDefinitions.length,
       configuredCount: envDefinitions.filter(d => d.isConfigured).length,
       variables: envDefinitions,
+      deploymentReadiness: {
+        runtime: process.env.VERCEL === "1" ? "vercel-serverless" : "local-node",
+        isVercel: process.env.VERCEL === "1",
+        isDatabaseConfigured,
+        databaseMode: dbEnvInfo ? "remote-postgres" : pglite ? "local-pglite" : "unconfigured",
+        activeDbEnvKey: dbEnvInfo?.key || null,
+        usesPooler: Boolean(dbEnvInfo?.value?.includes("pooler.supabase.com") || dbEnvInfo?.value?.includes(":6543")),
+        supabasePackageInstalled: true,
+        supabaseSdkReady: supabaseSummary.sdkReady,
+        jwtSecretConfigured: jwtConfigured,
+        canonicalOrigin:
+          process.env.APP_URL ||
+          (process.env.VERCEL_PROJECT_PRODUCTION_URL
+            ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+            : process.env.VERCEL_URL
+            ? `https://${process.env.VERCEL_URL}`
+            : null),
+      },
     });
   } catch (error: any) {
     console.error("Fetch environment configs error:", error);
     res.status(500).json({ error: "Failed to fetch environment inventory", cause: error.message });
+  }
+});
+
+// POST /api/v1/admin/environment/test-db - Live database connectivity & schema verification
+adminRouter.post("/environment/test-db", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  const startedAt = Date.now();
+  try {
+    if (!isDatabaseConfigured || !pool) {
+      return res.status(503).json({
+        connected: false,
+        latencyMs: Date.now() - startedAt,
+        error: "No PostgreSQL connection configured. Link Supabase via Vercel Marketplace or set DATABASE_URL.",
+      });
+    }
+
+    const pingRes = await pool.query("SELECT NOW() AS server_time, current_database() AS db_name, version() AS pg_version");
+    const tablesRes = await pool.query(
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name ASC"
+    );
+    const tableNames: string[] = tablesRes.rows.map((r: any) => r.table_name);
+    const coreTables = [
+      "users",
+      "sitter_profiles",
+      "bookings",
+      "payments",
+      "service_rate_policies",
+      "google_analytics_configs",
+      "referral_platform_configs",
+      "ai_system_audits",
+    ];
+    const missingCoreTables = coreTables.filter((t) => !tableNames.includes(t));
+    const dbEnvInfo = getActiveDatabaseEnvInfo();
+
+    res.json({
+      connected: true,
+      latencyMs: Date.now() - startedAt,
+      mode: dbEnvInfo ? `Remote PostgreSQL (${dbEnvInfo.key})` : "Local PGlite (Development)",
+      databaseName: pingRes.rows[0]?.db_name || "postgres",
+      postgresVersion: String(pingRes.rows[0]?.pg_version || "").split(" ").slice(0, 2).join(" "),
+      serverTime: pingRes.rows[0]?.server_time,
+      tableCount: tableNames.length,
+      missingCoreTables,
+      supabaseSdkReady: isSupabaseSdkConfigured(),
+    });
+  } catch (error: any) {
+    res.status(500).json({
+      connected: false,
+      latencyMs: Date.now() - startedAt,
+      error: error.message || "Database connection test failed",
+    });
   }
 });
 

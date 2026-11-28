@@ -50,19 +50,31 @@ export const QueryResult = {};
 export const PoolClient = {};
 export const PoolAdapter = {};
 
-const getConnectionString = () => {
-  return (
-    process.env.DATABASE_URL ||
-    process.env.POSTGRES_URL ||
-    process.env.POSTGRES_PRISMA_URL ||
-    process.env.SUPABASE_DATABASE_URL ||
-    process.env.SUPABASE_POSTGRES_URL ||
-    process.env.POSTGRES_URL_NON_POOLING ||
-    (process.env.POSTGRES_HOST
-      ? `postgresql://${process.env.POSTGRES_USER}:${process.env.POSTGRES_PASSWORD}@${process.env.POSTGRES_HOST}:${process.env.POSTGRES_PORT || 5432}/${process.env.POSTGRES_DATABASE || "postgres"}`
-      : undefined)
-  );
+export const getActiveDatabaseEnvInfo = (): { key: string; value: string } | null => {
+  const candidates: Array<[string, string | undefined]> = [
+    ["DATABASE_URL", process.env.DATABASE_URL],
+    ["POSTGRES_URL", process.env.POSTGRES_URL],
+    ["POSTGRES_PRISMA_URL", process.env.POSTGRES_PRISMA_URL],
+    ["SUPABASE_DATABASE_URL", process.env.SUPABASE_DATABASE_URL],
+    ["SUPABASE_POSTGRES_URL", process.env.SUPABASE_POSTGRES_URL],
+    ["SUPABASE_DB_URL", process.env.SUPABASE_DB_URL],
+    ["POSTGRES_URL_NON_POOLING", process.env.POSTGRES_URL_NON_POOLING],
+  ];
+  for (const [key, val] of candidates) {
+    if (val && val.trim().length > 0) {
+      return { key, value: val };
+    }
+  }
+  if (process.env.POSTGRES_HOST) {
+    return {
+      key: "POSTGRES_HOST",
+      value: `postgresql://${process.env.POSTGRES_USER}:${process.env.POSTGRES_PASSWORD}@${process.env.POSTGRES_HOST}:${process.env.POSTGRES_PORT || 5432}/${process.env.POSTGRES_DATABASE || "postgres"}`,
+    };
+  }
+  return null;
 };
+
+const getConnectionString = () => getActiveDatabaseEnvInfo()?.value;
 
 // Strip sslmode / pgbouncer query params so pg-connection-string does not override explicit SSL settings
 const sanitizeConnectionString = (rawUrl: string): { url: string; isLocal: boolean } => {
