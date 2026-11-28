@@ -1448,7 +1448,7 @@ adminRouter.get("/google-analytics", requireRole(["ADMIN"]), async (req: AuthReq
 
     // Calculate real dynamic numbers from database
     const userCountRes = await pool.query(`SELECT COUNT(*) as c FROM users`);
-    const bookingCountRes = await pool.query(`SELECT COUNT(*) as c, COALESCE(SUM(total_amount_cents), 0) as gross FROM bookings`);
+    const bookingCountRes = await pool.query(`SELECT COUNT(*) as c, COALESCE(SUM(total_amount), 0) as gross FROM bookings`);
     const sittersRes = await pool.query(`SELECT COUNT(*) as c FROM users WHERE role = 'PET_SITTER'`);
     const referralsRes = await pool.query(`SELECT COALESCE(SUM(total_clicks), 0) as clicks FROM referrals`);
 
@@ -1865,22 +1865,24 @@ adminRouter.post("/payouts/manual-disburse", requireRole(["ADMIN"]), async (req:
     ]);
 
     // 4. Log in audit_logs
-    await pool.query(`
-      INSERT INTO audit_logs (admin_id, action_type, target_entity, target_id, details)
-      VALUES ($1, 'MANUAL_PAYOUT_DISBURSED', 'BOOKING', $2, $3)
-    `, [
-      adminId,
-      bookingId,
-      JSON.stringify({
-        bookingId,
-        sitterId: booking.sitter_id,
-        amountPhp: (finalAmountCents / 100).toFixed(2),
-        payoutChannel,
-        referenceNumber: referenceNumber.trim(),
-        bankName: finalBank,
-        accountNumber: finalAccNum,
-      })
-    ]);
+    try {
+      await pool.query(`
+        INSERT INTO audit_logs (actor_uid, table_name, record_id, action, new_data)
+        VALUES ($1, 'bookings', $2, 'MANUAL_PAYOUT_DISBURSED', $3::jsonb)
+      `, [
+        req.user?.uid || String(adminId || "admin"),
+        Number(bookingId) || 0,
+        JSON.stringify({
+          bookingId,
+          sitterId: booking.sitter_id,
+          amountPhp: (finalAmountCents / 100).toFixed(2),
+          payoutChannel,
+          referenceNumber: referenceNumber.trim(),
+          bankName: finalBank,
+          accountNumber: finalAccNum,
+        })
+      ]);
+    } catch {}
 
     // 5. Send notification to sitter
     try {
@@ -2305,13 +2307,15 @@ adminRouter.patch("/database/update-cell", requireRole(["ADMIN"]), async (req: A
 
     // Record audit log
     try {
+      const numericId = parseInt(String(primaryKeyValue), 10);
       await pool.query(
-        `INSERT INTO audit_logs (action, target_type, target_id, details) VALUES ($1, $2, $3, $4)`,
+        `INSERT INTO audit_logs (actor_uid, table_name, record_id, action, new_data) VALUES ($1, $2, $3, $4, $5::jsonb)`,
         [
-          "DB_CELL_EDIT",
+          req.user?.uid || String(req.dbUser?.id || "admin"),
           table,
-          String(primaryKeyValue),
-          JSON.stringify({ column, oldValue: null, newValue: castVal, adminId: req.dbUser?.id })
+          Number.isFinite(numericId) ? numericId : 0,
+          "DB_CELL_EDIT",
+          JSON.stringify({ column, primaryKey, primaryKeyValue, newValue: castVal, adminId: req.dbUser?.id })
         ]
       );
     } catch {}
@@ -2394,13 +2398,15 @@ adminRouter.patch("/database/update-row", requireRole(["ADMIN"]), async (req: Au
 
     // Record audit log
     try {
+      const numericId = parseInt(String(primaryKeyValue), 10);
       await pool.query(
-        `INSERT INTO audit_logs (action, target_type, target_id, details) VALUES ($1, $2, $3, $4)`,
+        `INSERT INTO audit_logs (actor_uid, table_name, record_id, action, new_data) VALUES ($1, $2, $3, $4, $5::jsonb)`,
         [
-          "DB_ROW_EDIT",
+          req.user?.uid || String(req.dbUser?.id || "admin"),
           table,
-          String(primaryKeyValue),
-          JSON.stringify({ updatedColumns: Object.keys(updates), adminId: req.dbUser?.id })
+          Number.isFinite(numericId) ? numericId : 0,
+          "DB_ROW_EDIT",
+          JSON.stringify({ primaryKey, primaryKeyValue, updatedColumns: Object.keys(updates), adminId: req.dbUser?.id })
         ]
       );
     } catch {}

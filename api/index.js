@@ -14884,6 +14884,113 @@ var require_util_inspect = __commonJS({
   }
 });
 
+// node_modules/object-inspect/stringWidthRanges.js
+var require_stringWidthRanges = __commonJS({
+  "node_modules/object-inspect/stringWidthRanges.js"(exports, module) {
+    var $join = Array.prototype.join;
+    module.exports = $join.call([
+      "00.v,02n.w,0gw.33,07n.6,07b.18,01.0,01.1,01.1,01.0,01k.5,0a.a,01.0,01a.k,0g.0,02t.7,01.5,02.1,01.3,",
+      "0x.0,01.0,0u.q,02j.a,01m.8,09.0,0o.3,01.8,01.2,01.4,017.2,01g.1,05.8,016.1k,01j.0,01.0,04.7,04.0,",
+      "03.6,0a.1,0t.0,01m.0,04.3,08.0,0k.1,0q.0,02.1,01l.0,04.1,04.1,02.2,03.0,0u.1,03.0,0b.1,01l.0,04.4,",
+      "01.1,04.0,0k.1,0m.5,01.0,01m.0,02.0,01.3,08.0,07.1,0b.1,0u.0,01p.0,0c.0,01e.0,03.0,01j.0,01.2,05.2,",
+      "01.3,07.1,0b.1,0t.0,01m.0,02.0,06.0,05.1,0k.1,0s.1,01l.1,04.3,08.0,0k.1,0t.0,020.0,07.2,01.0,02i.0,",
+      "02.6,0c.7,02q.0,02.8,0b.6,021.1,0r.0,01.0,01.0,01j.d,01.4,01.1,05.a,01.z,09.0,02u.3,01.5,01.1,02.1,",
+      "0p.1,04.2,0g.3,0d.0,02.1,06.0,0f.0,22q.2n,0e5.2,0qa.2,0t.1,0u.1,0u.1,01s.1,01.6,08.0,02.a,09.0,",
+      "019.4,039.1,0y.0,03a.2,04.1,09.0,06.2,063.1,02.0,01m.0,01.6,01.0,01.0,02.7,06.9,02.0,01c.19,02.b,",
+      "0k.3,01c.0,01.4,01.0,05.0,014.8,0c.1,0w.3,02.1,01.2,01k.0,01.1,03.0,01.2,01m.7,02.1,048.2,01.c,01.6,",
+      "04.0,06.0,03.1,05i.1r,0ej.4,0q.4,01d.4,01.9,02o.w,2fd.1,2d.1,25a.3,23.0,22.0,2eh.1,2l.1,2q.7,2g.b,",
+      "217.0,2a.5,23.0,2d.0,28.1,2h.1,25.1,28.0,25.0,2l.0,27.1,21.0,24.0,22.0,27.0,24.1,2s.0,2z.0,21.0,",
+      "24.2,21.0,21p.2,2o.0,2e.0,2nv.1,21f.0,24.0,0bd.2,03x.0,02o.v,23k.p,21.2g,2c.5x,2q.26,22.2d,22.2u,",
+      "25.16,21.2l,21.2d,29.1b,21.13,28.mkc,23.1i,0bs.3,01.9,0w.1,028.1,07k.0,03.0,04.0,0p.1,05.0,047.1,",
+      "0q.h,0d.0,012.7,0p.a,2e.s,03.2,01c.0,02.3,02.1,013.0,01v.5,02.1,02.1,0c.0,08.0,01b.0,01f.0,01.2,",
+      "02.1,05.1,01.0,016.1,08.0,06m.0,02.0,04.0,2i.8mb,26l8.e7,0u.0,0kh.f,20.9,06.f,20.y,21.i,21.3,043.0,",
+      "21.2n,23j.6,0i.2,0e9.0,06a.0,045.4,01ae.2,01.1,05.3,014.2,04.0,04l.1,0fx.3,01t.4,08t.1,025.5,01y.a,",
+      "01d.3,03f.0,01i.e,015.0,02.1,0a.2,01d.3,02.1,02.0,04.0,0a.0,01e.2,010.4,01.7,01q.0,0c.1,01g.8,0a.3,",
+      "02.0,02n.2,02.0,01.1,06.0,02.0,04d.0,03.7,0l.1,01l.1,03.0,011.6,03.4,01y.5,0d.0,01.0,01.0,0e.1,",
+      "02d.7,02.2,01.0,0n.0,02c.5,01.0,04.1,01.1,06m.3,06.1,01.1,0r.1,02d.7,02.0,01.1,02y.0,01.0,02.5,01.0,",
+      "02t.0,01.0,02.3,01.4,077.8,01.1,074.1,01.0,04.0,040.3,02.1,04.0,0w.9,014.5,02.3,08.0,09.5,02.2,",
+      "01a.c,01.1,05i.0,01.2,01.0,05l.6,01.5,01.0,02a.l,02.6,01.1,01.1,03e.5,03.0,01.1,01.6,01.0,020.1,",
+      "03.0,01.0,09n.1,0b.1,01g.4,05.0,01.0,0n.0,0445.g,06.e,08ug.b,03.2,01xc.4,01n.6,0t4.0,01r.3,225.4,",
+      "2b.6,29.5p1,215.v,22p.36,26pp.3,21.6,21.1,21.82,2f.0,2t.2,22.0,2e.3,28.az,01wh.1,01.3,03mk.19,02.m,",
+      "2ev.1,30.4,02.2,09.f,02.6,0u.3,2d.1,30.3,03l.2,257.2e,29.m,01ah.1i,04.1d,08.0,0e.0,0m.4,01.e,011s.6,",
+      "01.g,02.6,01.1,01.4,02s.0,04g.6,0af.0,01p.3,0e4.3,072.1,06r.0,02.0,07.1,05.0,0d6.6,031.6,21bt.0,",
+      "25m.0,25a.0,22.9,223.s,2d.17,24.8,27.1,2e.5,24a.w,2c.8,21.1x,21.l,2c.16,24.4,2c.g,23.0,23.1y,21.0,",
+      "21.56,22.1q,2d.3,21.n,2i.0,2q.1,2d.0,22e.2c,21c.1x,26.0,23.2,22.3,23.3,2b.1,27.8,26b.b,24.0,27v.1a,",
+      "21.9,21.54,234.c,23.a,23.1k,21.0,24.f,22.b,24.9,2zr.1ekd,22.1ekd,0e1oj.0,0u.2n,03k.6n"
+    ], "");
+  }
+});
+
+// node_modules/object-inspect/stringWidth.js
+var require_stringWidth = __commonJS({
+  "node_modules/object-inspect/stringWidth.js"(exports, module) {
+    var $charCodeAt = String.prototype.charCodeAt;
+    var $indexOf = String.prototype.indexOf;
+    var $normalize = String.prototype.normalize;
+    var $slice = String.prototype.slice;
+    var $split = String.prototype.split;
+    var $floor = Math.floor;
+    var $parseInt = parseInt;
+    var ranges = require_stringWidthRanges();
+    var starts = [];
+    var ends = [];
+    var widths = [];
+    var tokens = $split.call(ranges, ",");
+    var previousEnd = -1;
+    for (t2 = 0; t2 < tokens.length; t2++) {
+      dot = $indexOf.call(tokens[t2], ".");
+      starts[t2] = previousEnd + 1 + $parseInt($slice.call(tokens[t2], 1, dot), 36);
+      previousEnd = starts[t2] + $parseInt($slice.call(tokens[t2], dot + 1), 36);
+      ends[t2] = previousEnd;
+      widths[t2] = Number($slice.call(tokens[t2], 0, 1));
+    }
+    var dot;
+    var t2;
+    function codePointWidth(code) {
+      var low = 0;
+      var high = starts.length - 1;
+      while (low <= high) {
+        var mid = $floor((low + high) / 2);
+        if (code < starts[mid]) {
+          high = mid - 1;
+        } else if (code > ends[mid]) {
+          low = mid + 1;
+        } else {
+          return widths[mid];
+        }
+      }
+      return 1;
+    }
+    function unicodeWidth(str) {
+      var width = 0;
+      for (var i2 = 0; i2 < str.length; i2++) {
+        var code = $charCodeAt.call(str, i2);
+        if (code >= 55296 && code <= 56319 && i2 + 1 < str.length) {
+          var next = $charCodeAt.call(str, i2 + 1);
+          if (next >= 56320 && next <= 57343) {
+            code = (code - 55296) * 1024 + (next - 56320) + 65536;
+            i2 += 1;
+          }
+        }
+        width += codePointWidth(code);
+      }
+      return width;
+    }
+    module.exports = function getStringWidth(str) {
+      var width = 0;
+      for (var i2 = 0; i2 < str.length; i2++) {
+        var code = $charCodeAt.call(str, i2);
+        if (code >= 127) {
+          var rest = $slice.call(str, i2);
+          return width + unicodeWidth($normalize ? $normalize.call(rest, "NFC") : rest);
+        }
+        width += code >= 32 ? 1 : 0;
+      }
+      return width;
+    };
+  }
+});
+
 // node_modules/object-inspect/index.js
 var require_object_inspect = __commonJS({
   "node_modules/object-inspect/index.js"(exports, module) {
@@ -14891,10 +14998,12 @@ var require_object_inspect = __commonJS({
     var mapSizeDescriptor = Object.getOwnPropertyDescriptor && hasMap ? Object.getOwnPropertyDescriptor(Map.prototype, "size") : null;
     var mapSize = hasMap && mapSizeDescriptor && typeof mapSizeDescriptor.get === "function" ? mapSizeDescriptor.get : null;
     var mapForEach = hasMap && Map.prototype.forEach;
+    var mapEntries = hasMap && Map.prototype.entries;
     var hasSet = typeof Set === "function" && Set.prototype;
     var setSizeDescriptor = Object.getOwnPropertyDescriptor && hasSet ? Object.getOwnPropertyDescriptor(Set.prototype, "size") : null;
     var setSize = hasSet && setSizeDescriptor && typeof setSizeDescriptor.get === "function" ? setSizeDescriptor.get : null;
     var setForEach = hasSet && Set.prototype.forEach;
+    var setValues = hasSet && Set.prototype.values;
     var hasWeakMap = typeof WeakMap === "function" && WeakMap.prototype;
     var weakMapHas = hasWeakMap ? WeakMap.prototype.has : null;
     var hasWeakSet = typeof WeakSet === "function" && WeakSet.prototype;
@@ -14914,15 +15023,50 @@ var require_object_inspect = __commonJS({
     var $join = Array.prototype.join;
     var $arrSlice = Array.prototype.slice;
     var $floor = Math.floor;
+    var $max = Math.max;
+    var $min = Math.min;
+    var $round = Math.round;
+    var $sqrt = Math.sqrt;
     var bigIntValueOf = typeof BigInt === "function" ? BigInt.prototype.valueOf : null;
     var gOPS = Object.getOwnPropertySymbols;
     var symToString = typeof Symbol === "function" && typeof Symbol.iterator === "symbol" ? Symbol.prototype.toString : null;
     var hasShammedSymbols = typeof Symbol === "function" && typeof Symbol.iterator === "object";
-    var toStringTag = typeof Symbol === "function" && Symbol.toStringTag && (typeof Symbol.toStringTag === hasShammedSymbols ? "object" : "symbol") ? Symbol.toStringTag : null;
+    var toStringTag = typeof Symbol === "function" && Symbol.toStringTag && (hasShammedSymbols ? typeof Symbol.toStringTag === "object" : typeof Symbol.toStringTag === "symbol") ? Symbol.toStringTag : null;
     var isEnumerable = Object.prototype.propertyIsEnumerable;
     var gPO = (typeof Reflect === "function" ? Reflect.getPrototypeOf : Object.getPrototypeOf) || ([].__proto__ === Array.prototype ? function(O) {
       return O.__proto__;
     } : null);
+    var mapIteratorNext = mapEntries && gPO ? gPO(mapEntries.call(/* @__PURE__ */ new Map())).next : null;
+    var setIteratorNext = setValues && gPO ? gPO(setValues.call(/* @__PURE__ */ new Set())).next : null;
+    var typedArrayProto = typeof Uint8Array === "function" && gPO ? gPO(Uint8Array.prototype) : null;
+    var typedArrayTag = typedArrayProto && toStringTag ? getterOf(typedArrayProto, toStringTag) : null;
+    var typedArrayLength = typedArrayProto ? getterOf(typedArrayProto, "length") : null;
+    var typedArrayToString = /^\[object (?:Int8|Uint8|Uint8Clamped|Int16|Uint16|Int32|Uint32|Float16|Float32|Float64|BigInt64|BigUint64)Array\]$/;
+    var typedArrayLengths = { __proto__: null };
+    if (!typedArrayLength) {
+      TypedArrays = [
+        typeof Int8Array === "function" && Int8Array,
+        typeof Uint8Array === "function" && Uint8Array,
+        typeof Uint8ClampedArray === "function" && Uint8ClampedArray,
+        typeof Int16Array === "function" && Int16Array,
+        typeof Uint16Array === "function" && Uint16Array,
+        typeof Int32Array === "function" && Int32Array,
+        typeof Uint32Array === "function" && Uint32Array,
+        typeof Float32Array === "function" && Float32Array,
+        typeof Float64Array === "function" && Float64Array
+      ];
+      for (ta = 0; ta < TypedArrays.length; ta++) {
+        TypedArray = TypedArrays[ta];
+        lengthGetter = TypedArray && getterOf(TypedArray.prototype, "length");
+        if (lengthGetter) {
+          typedArrayLengths[toStr(new TypedArray(0))] = lengthGetter;
+        }
+      }
+    }
+    var TypedArrays;
+    var TypedArray;
+    var lengthGetter;
+    var ta;
     function addNumericSeparator(num, str) {
       if (num === Infinity || num === -Infinity || num !== num || num && num > -1e3 && num < 1e3 || $test.call(/e/, str)) {
         return str;
@@ -14939,6 +15083,7 @@ var require_object_inspect = __commonJS({
       return $replace.call(str, sepRegex, "$&_");
     }
     var utilInspect = require_util_inspect();
+    var getStringWidth = require_stringWidth();
     var inspectCustom = utilInspect.custom;
     var inspectSymbol = isSymbol(inspectCustom) ? inspectCustom : null;
     var quotes = {
@@ -14951,14 +15096,18 @@ var require_object_inspect = __commonJS({
       "double": /(["\\])/g,
       single: /(['\\])/g
     };
-    module.exports = function inspect_(obj, options, depth, seen) {
+    module.exports = function inspect_(obj, options, depth, seen, breakState) {
       var opts = options || {};
       if (has(opts, "quoteStyle") && !has(quotes, opts.quoteStyle)) {
         throw new TypeError('option "quoteStyle" must be "single" or "double"');
       }
       if (has(opts, "maxStringLength") && (typeof opts.maxStringLength === "number" ? opts.maxStringLength < 0 && opts.maxStringLength !== Infinity : opts.maxStringLength !== null)) {
-        throw new TypeError('option "maxStringLength", if provided, must be a positive integer, Infinity, or `null`');
+        throw new TypeError('option "maxStringLength", if provided, must be a non-negative integer, Infinity, or `null`');
       }
+      if (has(opts, "maxCollectionLength") && opts.maxCollectionLength !== null && opts.maxCollectionLength !== Infinity && !(typeof opts.maxCollectionLength === "number" && opts.maxCollectionLength >= 0 && $floor(opts.maxCollectionLength) === opts.maxCollectionLength)) {
+        throw new TypeError('option "maxCollectionLength", if provided, must be a non-negative integer, Infinity, or `null`');
+      }
+      var maxCollectionLength = typeof opts.maxCollectionLength === "number" ? opts.maxCollectionLength : Infinity;
       var customInspect = has(opts, "customInspect") ? opts.customInspect : true;
       if (typeof customInspect !== "boolean" && customInspect !== "symbol") {
         throw new TypeError("option \"customInspect\", if provided, must be `true`, `false`, or `'symbol'`");
@@ -14970,6 +15119,13 @@ var require_object_inspect = __commonJS({
         throw new TypeError('option "numericSeparator", if provided, must be `true` or `false`');
       }
       var numericSeparator = opts.numericSeparator;
+      if (has(opts, "multilineStrings") && typeof opts.multilineStrings !== "boolean") {
+        throw new TypeError('option "multilineStrings", if provided, must be `true` or `false`');
+      }
+      var hasBreakLength = has(opts, "breakLength");
+      if (hasBreakLength && opts.breakLength !== Infinity && (typeof opts.breakLength !== "number" || opts.breakLength < 0 || parseInt(opts.breakLength, 10) !== opts.breakLength)) {
+        throw new TypeError('option "breakLength", if provided, must be a non-negative integer or `Infinity`');
+      }
       if (typeof obj === "undefined") {
         return "undefined";
       }
@@ -15000,31 +15156,60 @@ var require_object_inspect = __commonJS({
       if (depth >= maxDepth && maxDepth > 0 && typeof obj === "object") {
         return isArray(obj) ? "[Array]" : "[Object]";
       }
-      var indent = getIndent(opts, depth);
+      var indent = getIndent(hasBreakLength && (typeof opts.indent === "undefined" || opts.indent === null) ? { indent: 2 } : opts, depth);
+      var layout = hasBreakLength ? {
+        breakLength: opts.breakLength,
+        depth,
+        indent,
+        maxCollectionLength,
+        state: breakState || { currentDepth: depth }
+      } : null;
       if (typeof seen === "undefined") {
         seen = [];
       } else if (indexOf(seen, obj) >= 0) {
         return "[Circular]";
       }
       function inspect(value, from, noIndent) {
+        var nextSeen = seen;
         if (from) {
-          seen = $arrSlice.call(seen);
-          seen.push(from);
+          nextSeen = $arrSlice.call(seen);
+          nextSeen.push(from);
         }
-        if (noIndent) {
+        if (noIndent && !layout) {
           var newOpts = {
             depth: opts.depth
           };
           if (has(opts, "quoteStyle")) {
             newOpts.quoteStyle = opts.quoteStyle;
           }
-          return inspect_(value, newOpts, depth + 1, seen);
+          if (has(opts, "maxCollectionLength")) {
+            newOpts.maxCollectionLength = opts.maxCollectionLength;
+          }
+          return inspect_(value, newOpts, depth + 1, nextSeen);
         }
-        return inspect_(value, opts, depth + 1, seen);
+        return inspect_(value, opts, depth + 1, nextSeen, layout ? layout.state : breakState);
+      }
+      function enter() {
+        if (layout) {
+          var previousDepth = layout.state.currentDepth;
+          layout.state.currentDepth = depth;
+          return previousDepth;
+        }
+        return null;
+      }
+      function leaveIfEmpty(entries, previousDepth) {
+        if (layout && entries.length === 0) {
+          layout.state.currentDepth = previousDepth;
+        }
       }
       if (typeof obj === "function" && !isRegExp(obj)) {
         var name = nameOf(obj);
+        var fnDepth = enter();
         var keys = arrObjKeys(obj, inspect);
+        leaveIfEmpty(keys, fnDepth);
+        if (layout && keys.length > 0) {
+          return breakLines(keys, bracesOf("{", "}", "[Function" + (name ? ": " + name : " (anonymous)") + "]", " "), layout);
+        }
         return "[Function" + (name ? ": " + name : " (anonymous)") + "]" + (keys.length > 0 ? " { " + $join.call(keys, ", ") + " }" : "");
       }
       if (isSymbol(obj)) {
@@ -15048,19 +15233,28 @@ var require_object_inspect = __commonJS({
         if (obj.length === 0) {
           return "[]";
         }
-        var xs = arrObjKeys(obj, inspect);
+        enter();
+        var xs = arrObjKeys(obj, inspect, maxCollectionLength);
+        if (layout) {
+          return breakLines(xs, bracesOf("[", "]", "", " "), layout, obj);
+        }
         if (indent && !singleLineValues(xs)) {
           return "[" + indentedJoin(xs, indent) + "]";
         }
         return "[ " + $join.call(xs, ", ") + " ]";
       }
       if (isError(obj)) {
+        var errorDepth = enter();
         var parts = arrObjKeys(obj, inspect);
         if (!("cause" in Error.prototype) && "cause" in obj && !isEnumerable.call(obj, "cause")) {
-          return "{ [" + String(obj) + "] " + $join.call($concat.call("[cause]: " + inspect(obj.cause), parts), ", ") + " }";
+          parts = $concat.call(["[cause]: " + inspect(obj.cause)], parts);
         }
+        leaveIfEmpty(parts, errorDepth);
         if (parts.length === 0) {
           return "[" + String(obj) + "]";
+        }
+        if (layout) {
+          return breakLines(parts, bracesOf("{ [" + String(obj) + "]", "}", "", " "), layout);
         }
         return "{ [" + String(obj) + "] " + $join.call(parts, ", ") + " }";
       }
@@ -15073,21 +15267,55 @@ var require_object_inspect = __commonJS({
       }
       if (isMap(obj)) {
         var mapParts = [];
-        if (mapForEach) {
+        var mapDepth = enter();
+        if (mapIteratorNext && maxCollectionLength < mapSize.call(obj)) {
+          var mapIterator = mapEntries.call(obj);
+          var mapStep;
+          while (mapParts.length < maxCollectionLength && !(mapStep = mapIteratorNext.call(mapIterator)).done) {
+            mapParts.push(inspect(mapStep.value[0], obj, true) + " => " + inspect(mapStep.value[1], obj));
+          }
+        } else if (mapForEach) {
           mapForEach.call(obj, function(value, key) {
-            mapParts.push(inspect(key, obj, true) + " => " + inspect(value, obj));
+            if (mapParts.length < maxCollectionLength) {
+              mapParts.push(inspect(key, obj, true) + " => " + inspect(value, obj));
+            }
           });
         }
-        return collectionOf("Map", mapSize.call(obj), mapParts, indent);
+        var mapLength = mapSize.call(obj);
+        if (maxCollectionLength !== Infinity && mapLength > mapParts.length) {
+          mapParts.push(moreItems(mapLength - mapParts.length));
+        }
+        leaveIfEmpty(mapParts, mapDepth);
+        if (layout) {
+          return breakLines(mapParts, bracesOf("Map (" + mapLength + ") {", "}", "", ""), layout);
+        }
+        return collectionOf("Map", mapLength, mapParts, indent);
       }
       if (isSet(obj)) {
         var setParts = [];
-        if (setForEach) {
+        var setDepth = enter();
+        if (setIteratorNext && maxCollectionLength < setSize.call(obj)) {
+          var setIterator = setValues.call(obj);
+          var setStep;
+          while (setParts.length < maxCollectionLength && !(setStep = setIteratorNext.call(setIterator)).done) {
+            setParts.push(inspect(setStep.value, obj));
+          }
+        } else if (setForEach) {
           setForEach.call(obj, function(value) {
-            setParts.push(inspect(value, obj));
+            if (setParts.length < maxCollectionLength) {
+              setParts.push(inspect(value, obj));
+            }
           });
         }
-        return collectionOf("Set", setSize.call(obj), setParts, indent);
+        var setLength = setSize.call(obj);
+        if (maxCollectionLength !== Infinity && setLength > setParts.length) {
+          setParts.push(moreItems(setLength - setParts.length));
+        }
+        leaveIfEmpty(setParts, setDepth);
+        if (layout) {
+          return breakLines(setParts, bracesOf("Set (" + setLength + ") {", "}", "", ""), layout);
+        }
+        return collectionOf("Set", setLength, setParts, indent);
       }
       if (isWeakMap(obj)) {
         return weakCollectionOf("WeakMap");
@@ -15117,14 +15345,19 @@ var require_object_inspect = __commonJS({
         return "{ [object globalThis] }";
       }
       if (!isDate(obj) && !isRegExp(obj)) {
-        var ys = arrObjKeys(obj, inspect);
+        var objectDepth = enter();
+        var ys = arrObjKeys(obj, inspect, maxCollectionLength);
+        leaveIfEmpty(ys, objectDepth);
         var isPlainObject2 = gPO ? gPO(obj) === Object.prototype : obj instanceof Object || obj.constructor === Object;
-        var protoTag = obj instanceof Object ? "" : "null prototype";
+        var protoTag = (gPO ? gPO(obj) === null : !(obj instanceof Object)) ? "null prototype" : "";
         var stringTag = !isPlainObject2 && toStringTag && Object(obj) === obj && toStringTag in obj ? $slice.call(toStr(obj), 8, -1) : protoTag ? "Object" : "";
         var constructorTag = isPlainObject2 || typeof obj.constructor !== "function" ? "" : obj.constructor.name ? obj.constructor.name + " " : "";
         var tag2 = constructorTag + (stringTag || protoTag ? "[" + $join.call($concat.call([], stringTag || [], protoTag || []), ": ") + "] " : "");
         if (ys.length === 0) {
           return tag2 + "{}";
+        }
+        if (layout) {
+          return breakLines(ys, bracesOf(tag2 + "{", "}", "", " "), layout);
         }
         if (indent) {
           return tag2 + "{" + indentedJoin(ys, indent) + "}";
@@ -15201,6 +15434,26 @@ var require_object_inspect = __commonJS({
     }
     function toStr(obj) {
       return objectToString.call(obj);
+    }
+    function isTypedArray(obj) {
+      if (typedArrayTag) {
+        return !!typedArrayTag.call(obj);
+      }
+      return !toStringTag && $test.call(typedArrayToString, toStr(obj));
+    }
+    function getTypedArrayLength(obj) {
+      if (typedArrayLength) {
+        return typedArrayLength.call(obj);
+      }
+      var getter = typedArrayLengths[toStr(obj)];
+      return getter ? getter.call(obj) : obj.length;
+    }
+    function getterOf(obj, key) {
+      var descriptor = Object.getOwnPropertyDescriptor ? Object.getOwnPropertyDescriptor(obj, key) : null;
+      return descriptor && typeof descriptor.get === "function" ? descriptor.get : null;
+    }
+    function moreItems(count) {
+      return "... " + count + " more item" + (count > 1 ? "s" : "");
     }
     function nameOf(f3) {
       if (f3.name) {
@@ -15315,7 +15568,7 @@ var require_object_inspect = __commonJS({
       }
       var quoteRE = quoteREs[opts.quoteStyle || "single"];
       quoteRE.lastIndex = 0;
-      var s2 = $replace.call($replace.call(str, quoteRE, "\\$1"), /[\x00-\x1f]/g, lowbyte);
+      var s2 = $replace.call($replace.call(str, quoteRE, "\\$1"), opts.multilineStrings ? /[\x00-\x09\x0b-\x1f]/g : /[\x00-\x1f]/g, lowbyte);
       return wrapQuotes(s2, "single", opts);
     }
     function lowbyte(c) {
@@ -15341,6 +15594,112 @@ var require_object_inspect = __commonJS({
     function collectionOf(type, size, entries, indent) {
       var joinedEntries = indent ? indentedJoin(entries, indent) : $join.call(entries, ", ");
       return type + " (" + size + ") {" + joinedEntries + "}";
+    }
+    function isBelowBreakLength(entries, start, breakLength) {
+      if (breakLength === Infinity) {
+        return singleLineValues(entries);
+      }
+      var totalLength = entries.length + start;
+      if (totalLength + entries.length > breakLength) {
+        return false;
+      }
+      for (var i2 = 0; i2 < entries.length; i2++) {
+        totalLength += entries[i2].length;
+        if (totalLength > breakLength) {
+          return false;
+        }
+      }
+      return true;
+    }
+    function padTo(str, width, atStart) {
+      var fill = width > str.length ? $join.call(Array(width - str.length + 1), " ") : "";
+      return atStart ? fill + str : str + fill;
+    }
+    function groupArrayElements(entries, layout, value) {
+      var separatorSpace = 2;
+      var totalLength = 0;
+      var maxLength = 0;
+      var outputLength = entries.length;
+      if (layout.maxCollectionLength < entries.length) {
+        outputLength -= 1;
+      }
+      var dataLen = [];
+      for (var i2 = 0; i2 < outputLength; i2++) {
+        dataLen[i2] = getStringWidth(entries[i2]);
+        totalLength += dataLen[i2] + separatorSpace;
+        if (maxLength < dataLen[i2]) {
+          maxLength = dataLen[i2];
+        }
+      }
+      var actualMax = maxLength + separatorSpace;
+      var indentationLvl = layout.indent.prev.length;
+      if (actualMax * 3 + indentationLvl >= layout.breakLength || totalLength / actualMax <= 5 && maxLength > 6) {
+        return entries;
+      }
+      var averageBias = $sqrt(actualMax - totalLength / entries.length);
+      var biasedMax = $max(actualMax - 3 - averageBias, 1);
+      var columns = $min(
+        $round($sqrt(2.5 * biasedMax * outputLength) / biasedMax),
+        $floor((layout.breakLength - indentationLvl) / actualMax),
+        12,
+        // `compact` * 4
+        15
+      );
+      if (columns <= 1) {
+        return entries;
+      }
+      var maxLineLength = [];
+      for (var c = 0; c < columns; c++) {
+        var lineMaxLength = 0;
+        for (var j = c; j < entries.length; j += columns) {
+          if (dataLen[j] > lineMaxLength) {
+            lineMaxLength = dataLen[j];
+          }
+        }
+        maxLineLength[c] = lineMaxLength + separatorSpace;
+      }
+      var numeric2 = true;
+      for (var k = 0; k < entries.length && numeric2; k++) {
+        numeric2 = typeof value[k] === "number" || typeof value[k] === "bigint";
+      }
+      var grouped = [];
+      for (var row = 0; row < outputLength; row += columns) {
+        var max = $min(row + columns, outputLength);
+        var str = "";
+        var col = row;
+        for (; col < max - 1; col++) {
+          str += padTo(entries[col] + ", ", maxLineLength[col - row] + (entries[col].length - dataLen[col]), numeric2);
+        }
+        var lastPadding = maxLineLength[col - row] + (entries[col].length - dataLen[col]) - separatorSpace;
+        str += numeric2 ? padTo(entries[col], lastPadding, true) : entries[col];
+        grouped.push(str);
+      }
+      if (outputLength < entries.length) {
+        grouped.push(entries[outputLength]);
+      }
+      return grouped;
+    }
+    function bracesOf(opening, closing, base, padding) {
+      return [
+        opening,
+        closing,
+        base,
+        padding
+      ];
+    }
+    function breakLines(entries, braces, layout, arrayValue) {
+      var output = arrayValue && entries.length > 6 ? groupArrayElements(entries, layout, arrayValue) : entries;
+      var base = braces[2] ? braces[2] + " " : "";
+      if (layout.state.currentDepth - layout.depth < 3 && output.length === entries.length) {
+        var start = output.length + layout.indent.prev.length + braces[0].length + braces[2].length + 10;
+        if (isBelowBreakLength(output, start, layout.breakLength)) {
+          var joined = $join.call(output, ", ");
+          if (indexOf(joined, "\n") < 0) {
+            return base + braces[0] + braces[3] + joined + braces[3] + braces[1];
+          }
+        }
+      }
+      return base + braces[0] + indentedJoin(output, layout.indent) + braces[1];
     }
     function singleLineValues(xs) {
       for (var i2 = 0; i2 < xs.length; i2++) {
@@ -15371,14 +15730,27 @@ var require_object_inspect = __commonJS({
       var lineJoiner = "\n" + indent.prev + indent.base;
       return lineJoiner + $join.call(xs, "," + lineJoiner) + "\n" + indent.prev;
     }
-    function arrObjKeys(obj, inspect) {
+    function arrObjKeys(obj, inspect, maxLength) {
       var isArr = isArray(obj);
+      var limit = typeof maxLength === "number" ? maxLength : Infinity;
+      var typedLength = !isArr && limit !== Infinity && isTypedArray(obj) ? getTypedArrayLength(obj) : null;
+      if (typeof typedLength !== "number" || typedLength <= limit) {
+        typedLength = null;
+      }
       var xs = [];
       if (isArr) {
-        xs.length = obj.length;
-        for (var i2 = 0; i2 < obj.length; i2++) {
+        xs.length = obj.length < limit ? obj.length : limit;
+        for (var i2 = 0; i2 < obj.length && i2 < limit; i2++) {
           xs[i2] = has(obj, i2) ? inspect(obj[i2], obj) : "";
         }
+        if (obj.length > limit) {
+          xs.push(moreItems(obj.length - limit));
+        }
+      } else if (typedLength !== null) {
+        for (var t2 = 0; t2 < limit; t2++) {
+          xs.push(t2 + ": " + inspect(obj[t2], obj));
+        }
+        xs.push(moreItems(typedLength - limit));
       }
       var syms = typeof gOPS === "function" ? gOPS(obj) : [];
       var symMap;
@@ -15393,6 +15765,9 @@ var require_object_inspect = __commonJS({
           continue;
         }
         if (isArr && String(Number(key)) === key && key < obj.length) {
+          continue;
+        }
+        if (typedLength !== null && String(Number(key)) === key && key < typedLength) {
           continue;
         }
         if (hasShammedSymbols && symMap["$" + key] instanceof Symbol) {
@@ -55445,6 +55820,8 @@ var init_key = __esm({
         if (key.use !== expected)
           throw new TypeError(`Invalid key for this operation, its "use" must be "${expected}" when present`);
       }
+      if (key.kty === "AKP" && key.alg === void 0)
+        throw new TypeError('missing "alg" (Algorithm) Parameter value');
       if (key.alg !== void 0 && key.alg !== alg)
         throw new TypeError(`Invalid key for this operation, its "alg" must be "${alg}" when present`);
       if (Array.isArray(key.key_ops)) {
@@ -56080,7 +56457,7 @@ async function decryptJWE(jwe, shared, key, token = shareJWE(jwe)) {
     if (decompressionLimit === 0)
       throw new JOSENotSupported('JWE "zip" (Compression Algorithm) Header Parameter is not supported.');
     plaintext = await decompress(plaintext, decompressionLimit).catch((cause) => {
-      throw cause instanceof JWEInvalid ? cause : new JWEInvalid("Failed to decompress plaintext", { cause });
+      throw cause instanceof JWEInvalid || cause instanceof JOSENotSupported ? cause : new JWEInvalid("Failed to decompress plaintext", { cause });
     });
   }
   return {
@@ -56238,7 +56615,7 @@ async function encryptJWE(input, checked, key) {
   const encodedProtectedHeader = protectedHeader ? encode2(JSON.stringify(protectedHeader)) : "", encodedAad = aad?.byteLength ? encode2(aad) : void 0, additionalAuthenticatedData = encode(encodedAad ? `${encodedProtectedHeader}.${encodedAad}` : encodedProtectedHeader);
   let plaintext = inputPlaintext;
   joseHeader.zip === "DEF" && (plaintext = await compress(plaintext).catch((cause) => {
-    throw new JWEInvalid("Failed to compress plaintext", { cause });
+    throw cause instanceof JOSENotSupported ? cause : new JWEInvalid("Failed to compress plaintext", { cause });
   }));
   let ciphertext, tag2, iv;
   algEntry.mode === "integrated-encryption" ? [encryptedKey, ciphertext] = await algEntry.encrypt(cek, plaintext, additionalAuthenticatedData, protectedHeader, joseHeader, keyManagementParameters) : { ciphertext, tag: tag2, iv } = await encrypt(encEntry, plaintext, cek, inputIv, additionalAuthenticatedData);
@@ -56620,7 +56997,7 @@ function secs(str) {
   const matched = REGEX.exec(str);
   (!matched || matched[4] && matched[1]) && invalidDuration();
   const value = parseFloat(matched[2]), durationSeconds = Math.round(value * multipliers[matched[3][0].toLowerCase()]);
-  return Number.isFinite(durationSeconds) || invalidDuration(), matched[1] === "-" || matched[4] === "ago" ? -durationSeconds : durationSeconds;
+  return Number.isFinite(durationSeconds) || invalidDuration(), matched[1] === "-" || matched[4]?.toLowerCase() === "ago" ? -durationSeconds : durationSeconds;
 }
 function validateInput(label, input) {
   if (!Number.isFinite(input))
@@ -57084,15 +57461,12 @@ var init_encrypt4 = __esm({
         return this.#replicateAudienceAsHeader = true, this;
       }
       async encrypt(key, options) {
-        const plaintext = jwtClaimsSetBytes(this);
-        this.#input[1] && (this.#replicateIssuerAsHeader || this.#replicateSubjectAsHeader || this.#replicateAudienceAsHeader) && (this.#input[1] = {
-          ...this.#input[1],
-          iss: this.#replicateIssuerAsHeader ? jwtClaim(this, "iss") : void 0,
-          sub: this.#replicateSubjectAsHeader ? jwtClaim(this, "sub") : void 0,
-          aud: this.#replicateAudienceAsHeader ? jwtClaim(this, "aud") : void 0
-        });
         const input = [...this.#input];
-        return input[0] = plaintext, compactJWE(await createJWE(input, key, options));
+        if (input[0] = jwtClaimsSetBytes(this), input[1] && (this.#replicateIssuerAsHeader || this.#replicateSubjectAsHeader || this.#replicateAudienceAsHeader)) {
+          const header = { ...input[1] };
+          this.#replicateIssuerAsHeader && (header.iss = jwtClaim(this, "iss")), this.#replicateSubjectAsHeader && (header.sub = jwtClaim(this, "sub")), this.#replicateAudienceAsHeader && (header.aud = jwtClaim(this, "aud")), input[1] = header;
+        }
+        return compactJWE(await createJWE(input, key, options));
       }
     };
   }
@@ -57476,7 +57850,7 @@ async function fetchJwks(url, headers, signal, fetchImpl = fetch) {
   try {
     return await response.json();
   } catch (cause) {
-    throw new JOSEError("Failed to parse the JSON Web Key Set HTTP response as JSON", { cause });
+    throw signal.aborted ? new JWKSTimeout(void 0, { cause }) : new JOSEError("Failed to parse the JSON Web Key Set HTTP response as JSON", { cause });
   }
 }
 function isFreshFor(timestamp2, duration) {
@@ -57556,7 +57930,7 @@ var init_remote = __esm({
     init_errors();
     init_local();
     init_validate();
-    (typeof navigator > "u" || !navigator.userAgent?.startsWith?.("Mozilla/5.0 ")) && (USER_AGENT = "jose/v6.2.17");
+    (typeof navigator > "u" || !navigator.userAgent?.startsWith?.("Mozilla/5.0 ")) && (USER_AGENT = "jose/v6.2.18");
     customFetch = /* @__PURE__ */ Symbol();
     jwksCache = /* @__PURE__ */ Symbol();
   }
@@ -75956,6 +76330,9 @@ var require_buffer_util = __commonJS({
   "node_modules/ws/lib/buffer-util.js"(exports, module) {
     "use strict";
     var { websocketMask, websocketUnmask } = __require("http");
+    var {
+      types: { isAnyArrayBuffer }
+    } = __require("util");
     var { EMPTY_BUFFER } = require_constants2();
     var FastBuffer = Buffer[Symbol.species];
     function concat3(list, totalLength) {
@@ -75993,7 +76370,7 @@ var require_buffer_util = __commonJS({
       toBuffer.readOnly = true;
       if (Buffer.isBuffer(data)) return data;
       let buf;
-      if (data instanceof ArrayBuffer) {
+      if (isAnyArrayBuffer(data)) {
         buf = new FastBuffer(data);
       } else if (ArrayBuffer.isView(data)) {
         buf = new FastBuffer(data.buffer, data.byteOffset, data.byteLength);
@@ -76101,6 +76478,7 @@ var require_permessage_deflate = __commonJS({
     var kCallback = Symbol("callback");
     var kBuffers = Symbol("buffers");
     var kError = Symbol("error");
+    var windowBitsRegex = /^(?:[89]|1[0-5])$/;
     var zlibLimiter;
     var PerMessageDeflate2 = class {
       /**
@@ -76173,7 +76551,7 @@ var require_permessage_deflate = __commonJS({
       /**
        * Accept an extension negotiation offer/response.
        *
-       * @param {Array} configurations The extension negotiation offers/reponse
+       * @param {Array} configurations The extension negotiation offers/response
        * @return {Object} Accepted configuration
        * @public
        */
@@ -76265,7 +76643,7 @@ var require_permessage_deflate = __commonJS({
       /**
        * Normalize parameters.
        *
-       * @param {Array} configurations The extension negotiation offers/reponse
+       * @param {Array} configurations The extension negotiation offers/response
        * @return {Array} The offers/response with normalized parameters
        * @private
        */
@@ -76279,26 +76657,24 @@ var require_permessage_deflate = __commonJS({
             value = value[0];
             if (key === "client_max_window_bits") {
               if (value !== true) {
-                const num = +value;
-                if (!Number.isInteger(num) || num < 8 || num > 15) {
+                if (!windowBitsRegex.test(value)) {
                   throw new TypeError(
                     `Invalid value for parameter "${key}": ${value}`
                   );
                 }
-                value = num;
+                value = +value;
               } else if (!this._isServer) {
                 throw new TypeError(
                   `Invalid value for parameter "${key}": ${value}`
                 );
               }
             } else if (key === "server_max_window_bits") {
-              const num = +value;
-              if (!Number.isInteger(num) || num < 8 || num > 15) {
+              if (!windowBitsRegex.test(value)) {
                 throw new TypeError(
                   `Invalid value for parameter "${key}": ${value}`
                 );
               }
-              value = num;
+              value = +value;
             } else if (key === "client_no_context_takeover" || key === "server_no_context_takeover") {
               if (value !== true) {
                 throw new TypeError(
@@ -76848,7 +77224,17 @@ var require_receiver = __commonJS({
           this._loop = false;
           return;
         }
-        const buf = this.consume(2);
+        let buf = this._buffers[0];
+        if (buf.length > 2) {
+          this._bufferedBytes -= 2;
+          this._buffers[0] = new FastBuffer(
+            buf.buffer,
+            buf.byteOffset + 2,
+            buf.length - 2
+          );
+        } else {
+          buf = this.consume(2);
+        }
         if ((buf[0] & 48) !== 0) {
           const error = this.createError(
             RangeError,
@@ -78821,7 +79207,13 @@ var require_websocket = __commonJS({
         if (opts.auth && !options.headers.authorization) {
           options.headers.authorization = "Basic " + Buffer.from(opts.auth).toString("base64");
         }
-        req = websocket._req = request(opts);
+        try {
+          req = websocket._req = request(opts);
+        } catch (err) {
+          if (websocket._redirects === 0) throw err;
+          emitErrorAndClose(websocket, err);
+          return;
+        }
         if (websocket._redirects) {
           websocket.emit("redirect", websocket.url, req);
         }
@@ -79462,7 +79854,7 @@ var require_websocket_server = __commonJS({
         socket.on("error", socketOnError);
         const key = req.headers["sec-websocket-key"];
         const upgrade = req.headers.upgrade;
-        const version2 = +req.headers["sec-websocket-version"];
+        const version2 = req.headers["sec-websocket-version"];
         if (req.method !== "GET") {
           const message2 = "Invalid HTTP method";
           abortHandshakeOrEmitwsClientError(this, req, socket, 405, message2);
@@ -79478,7 +79870,7 @@ var require_websocket_server = __commonJS({
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message2);
           return;
         }
-        if (version2 !== 13 && version2 !== 8) {
+        if (version2 !== "13" && version2 !== "8") {
           const message2 = "Missing or invalid Sec-WebSocket-Version header";
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message2, {
             "Sec-WebSocket-Version": "13, 8"
@@ -79522,7 +79914,7 @@ var require_websocket_server = __commonJS({
         }
         if (this.options.verifyClient) {
           const info = {
-            origin: req.headers[`${version2 === 8 ? "sec-websocket-origin" : "origin"}`],
+            origin: req.headers[`${version2 === "8" ? "sec-websocket-origin" : "origin"}`],
             secure: !!(req.socket.authorized || req.socket.encrypted),
             req
           };
@@ -86746,6 +87138,7 @@ __export(schema_exports, {
   aiQaFindings: () => aiQaFindings,
   aiQaRuns: () => aiQaRuns,
   aiStrategicPlans: () => aiStrategicPlans,
+  aiSystemAudits: () => aiSystemAudits,
   appBugReports: () => appBugReports,
   appKycSubmissionsTrail: () => appKycSubmissionsTrail,
   auditLogs: () => auditLogs,
@@ -87203,6 +87596,15 @@ var appBugReports = pgTable("app_bug_reports", {
   // OPEN, RESOLVED, IGNORED
   aiAnalyzed: boolean("ai_analyzed").default(true).notNull(),
   aiModelUsed: text("ai_model_used").default("gemini-3.8-flash"),
+  createdAt: timestamp("created_at").defaultNow().notNull()
+});
+var aiSystemAudits = pgTable("ai_system_audits", {
+  id: serial("id").primaryKey(),
+  healthScore: integer("health_score").notNull().default(100),
+  status: text("status").notNull().default("OPTIMAL"),
+  aiEngine: text("ai_engine").notNull().default("Antigravity Built-in QA Engine"),
+  checks: jsonb("checks").notNull().default([]),
+  aiReport: text("ai_report"),
   createdAt: timestamp("created_at").defaultNow().notNull()
 });
 var bookingMessages = pgTable("booking_messages", {
@@ -112270,7 +112672,7 @@ adminRouter.get("/google-analytics", requireRole(["ADMIN"]), async (req, res) =>
       custom_events_enabled: true
     };
     const userCountRes = await pool.query(`SELECT COUNT(*) as c FROM users`);
-    const bookingCountRes = await pool.query(`SELECT COUNT(*) as c, COALESCE(SUM(total_amount_cents), 0) as gross FROM bookings`);
+    const bookingCountRes = await pool.query(`SELECT COUNT(*) as c, COALESCE(SUM(total_amount), 0) as gross FROM bookings`);
     const sittersRes = await pool.query(`SELECT COUNT(*) as c FROM users WHERE role = 'PET_SITTER'`);
     const referralsRes = await pool.query(`SELECT COALESCE(SUM(total_clicks), 0) as clicks FROM referrals`);
     const totalUsers = parseInt(userCountRes.rows[0]?.c || "284", 10) + 120;
@@ -112637,22 +113039,25 @@ adminRouter.post("/payouts/manual-disburse", requireRole(["ADMIN"]), async (req,
       adminNotes || `Manual disbursement via ${payoutChannel} (Ref: ${referenceNumber.trim()})`,
       adminId
     ]);
-    await pool.query(`
-      INSERT INTO audit_logs (admin_id, action_type, target_entity, target_id, details)
-      VALUES ($1, 'MANUAL_PAYOUT_DISBURSED', 'BOOKING', $2, $3)
-    `, [
-      adminId,
-      bookingId,
-      JSON.stringify({
-        bookingId,
-        sitterId: booking.sitter_id,
-        amountPhp: (finalAmountCents / 100).toFixed(2),
-        payoutChannel,
-        referenceNumber: referenceNumber.trim(),
-        bankName: finalBank,
-        accountNumber: finalAccNum
-      })
-    ]);
+    try {
+      await pool.query(`
+        INSERT INTO audit_logs (actor_uid, table_name, record_id, action, new_data)
+        VALUES ($1, 'bookings', $2, 'MANUAL_PAYOUT_DISBURSED', $3::jsonb)
+      `, [
+        req.user?.uid || String(adminId || "admin"),
+        Number(bookingId) || 0,
+        JSON.stringify({
+          bookingId,
+          sitterId: booking.sitter_id,
+          amountPhp: (finalAmountCents / 100).toFixed(2),
+          payoutChannel,
+          referenceNumber: referenceNumber.trim(),
+          bankName: finalBank,
+          accountNumber: finalAccNum
+        })
+      ]);
+    } catch {
+    }
     try {
       await NotificationService.onPaymentAction(
         bookingId,
@@ -113002,13 +113407,15 @@ adminRouter.patch("/database/update-cell", requireRole(["ADMIN"]), async (req, r
       return res.status(404).json({ error: `Row with ${primaryKey}=${primaryKeyValue} not found in ${table2}.` });
     }
     try {
+      const numericId = parseInt(String(primaryKeyValue), 10);
       await pool.query(
-        `INSERT INTO audit_logs (action, target_type, target_id, details) VALUES ($1, $2, $3, $4)`,
+        `INSERT INTO audit_logs (actor_uid, table_name, record_id, action, new_data) VALUES ($1, $2, $3, $4, $5::jsonb)`,
         [
-          "DB_CELL_EDIT",
+          req.user?.uid || String(req.dbUser?.id || "admin"),
           table2,
-          String(primaryKeyValue),
-          JSON.stringify({ column, oldValue: null, newValue: castVal, adminId: req.dbUser?.id })
+          Number.isFinite(numericId) ? numericId : 0,
+          "DB_CELL_EDIT",
+          JSON.stringify({ column, primaryKey, primaryKeyValue, newValue: castVal, adminId: req.dbUser?.id })
         ]
       );
     } catch {
@@ -113075,13 +113482,15 @@ adminRouter.patch("/database/update-row", requireRole(["ADMIN"]), async (req, re
       return res.status(404).json({ error: `Row with ${primaryKey}=${primaryKeyValue} not found in ${table2}.` });
     }
     try {
+      const numericId = parseInt(String(primaryKeyValue), 10);
       await pool.query(
-        `INSERT INTO audit_logs (action, target_type, target_id, details) VALUES ($1, $2, $3, $4)`,
+        `INSERT INTO audit_logs (actor_uid, table_name, record_id, action, new_data) VALUES ($1, $2, $3, $4, $5::jsonb)`,
         [
-          "DB_ROW_EDIT",
+          req.user?.uid || String(req.dbUser?.id || "admin"),
           table2,
-          String(primaryKeyValue),
-          JSON.stringify({ updatedColumns: Object.keys(updates), adminId: req.dbUser?.id })
+          Number.isFinite(numericId) ? numericId : 0,
+          "DB_ROW_EDIT",
+          JSON.stringify({ primaryKey, primaryKeyValue, updatedColumns: Object.keys(updates), adminId: req.dbUser?.id })
         ]
       );
     } catch {
@@ -143001,6 +143410,17 @@ Provide a concise, professional diagnostic report:
     const aiEngineName = aiClient ? "Gemini 3.8 Flash (Server-Side)" : "Antigravity Built-in QA Engine (Free / Zero Token)";
     try {
       await pool.query(`
+        CREATE TABLE IF NOT EXISTS ai_system_audits (
+          id SERIAL PRIMARY KEY,
+          health_score INTEGER NOT NULL DEFAULT 100,
+          status TEXT NOT NULL DEFAULT 'OPTIMAL',
+          ai_engine TEXT NOT NULL DEFAULT 'Antigravity Built-in QA Engine',
+          checks JSONB NOT NULL DEFAULT '[]'::jsonb,
+          ai_report TEXT,
+          created_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+      await pool.query(`
         INSERT INTO ai_system_audits (health_score, status, ai_engine, checks, ai_report, created_at)
         VALUES ($1, $2, $3, $4, $5, NOW())
       `, [
@@ -143027,6 +143447,17 @@ Provide a concise, professional diagnostic report:
 });
 aiAgentRouter.get("/historical-audits", async (req, res) => {
   try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS ai_system_audits (
+        id SERIAL PRIMARY KEY,
+        health_score INTEGER NOT NULL DEFAULT 100,
+        status TEXT NOT NULL DEFAULT 'OPTIMAL',
+        ai_engine TEXT NOT NULL DEFAULT 'Antigravity Built-in QA Engine',
+        checks JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_report TEXT,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
     const audits = await pool.query(`
       SELECT id, health_score, status, ai_engine, checks, ai_report, created_at
       FROM ai_system_audits
@@ -145121,12 +145552,15 @@ async function initDbTables() {
             to_regclass('public.reviews') AS reviews_tbl,
             to_regclass('public.seo_content_articles') AS seo_tbl,
             to_regclass('public.google_search_console_configs') AS gsc_tbl,
+            to_regclass('public.google_analytics_configs') AS ga_tbl,
+            to_regclass('public.referral_platform_configs') AS ref_cfg_tbl,
             to_regclass('public.service_rate_policies') AS policies_tbl,
-            to_regclass('public.krawl_configs') AS krawl_tbl
+            to_regclass('public.krawl_configs') AS krawl_tbl,
+            to_regclass('public.ai_system_audits') AS sys_audits_tbl
         `);
         const status = checkRes.rows[0] || {};
         const allCoreTablesExist = Boolean(
-          status.users_tbl && status.reviews_tbl && status.seo_tbl && status.gsc_tbl && status.policies_tbl && status.krawl_tbl
+          status.users_tbl && status.reviews_tbl && status.seo_tbl && status.gsc_tbl && status.ga_tbl && status.ref_cfg_tbl && status.policies_tbl && status.krawl_tbl && status.sys_audits_tbl
         );
         if (allCoreTablesExist) {
           const seededCheck = await pool.query("SELECT 1 FROM users LIMIT 1");
@@ -145497,6 +145931,16 @@ async function initDbTables() {
         created_at TIMESTAMP DEFAULT NOW()
       );
 
+      CREATE TABLE IF NOT EXISTS ai_system_audits (
+        id SERIAL PRIMARY KEY,
+        health_score INTEGER NOT NULL DEFAULT 100,
+        status TEXT NOT NULL DEFAULT 'OPTIMAL',
+        ai_engine TEXT NOT NULL DEFAULT 'Antigravity Built-in QA Engine',
+        checks JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_report TEXT,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
       CREATE TABLE IF NOT EXISTS ai_ux_audits (
         id SERIAL PRIMARY KEY,
         target_device TEXT NOT NULL DEFAULT 'Mobile (iOS & Android)',
@@ -145679,6 +146123,61 @@ async function initDbTables() {
 
       INSERT INTO google_search_console_configs (id, site_url, verification_tag, is_verified, sitemap_url, target_country)
       VALUES (1, 'https://pawshield.ph', 'google-site-verification=GSC_PAWSHIELD_AUTH_2026_TOKEN', TRUE, 'https://pawshield.ph/sitemap.xml', 'Philippines (PH)')
+      ON CONFLICT (id) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS referral_platform_configs (
+        id INTEGER PRIMARY KEY DEFAULT 1,
+        referrer_reward_php INTEGER NOT NULL DEFAULT 250,
+        referee_discount_php INTEGER NOT NULL DEFAULT 150,
+        min_payout_php INTEGER NOT NULL DEFAULT 250,
+        payout_schedule TEXT NOT NULL DEFAULT 'Immediate / Manual',
+        program_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+
+      INSERT INTO referral_platform_configs (id, referrer_reward_php, referee_discount_php, min_payout_php, payout_schedule, program_enabled)
+      VALUES (1, 250, 150, 250, 'Immediate / Manual', TRUE)
+      ON CONFLICT (id) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS google_analytics_configs (
+        id INTEGER PRIMARY KEY DEFAULT 1,
+        measurement_id TEXT NOT NULL DEFAULT 'G-PWSHLD2026',
+        gtm_container_id TEXT DEFAULT 'GTM-PWSHLD',
+        tracking_enabled BOOLEAN DEFAULT TRUE,
+        custom_events_enabled BOOLEAN DEFAULT TRUE,
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+
+      INSERT INTO google_analytics_configs (id, measurement_id, gtm_container_id, tracking_enabled, custom_events_enabled)
+      VALUES (1, 'G-PWSHLD2026', 'GTM-PWSHLD', TRUE, TRUE)
+      ON CONFLICT (id) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS krawl_attack_logs (
+        id SERIAL PRIMARY KEY,
+        ip_address TEXT NOT NULL,
+        user_agent TEXT,
+        target_path TEXT NOT NULL,
+        attack_type TEXT NOT NULL,
+        payload TEXT,
+        action_taken TEXT NOT NULL DEFAULT 'TRAPPED',
+        delay_ms INTEGER DEFAULT 500,
+        reputation_score INTEGER DEFAULT 80,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS krawl_configs (
+        id SERIAL PRIMARY KEY,
+        spider_trap_enabled BOOLEAN DEFAULT TRUE,
+        decoy_env_enabled BOOLEAN DEFAULT TRUE,
+        canary_tokens_enabled BOOLEAN DEFAULT TRUE,
+        artificial_delay_ms INTEGER DEFAULT 800,
+        auto_quarantine BOOLEAN DEFAULT TRUE,
+        cloudflare_sync BOOLEAN DEFAULT FALSE,
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+
+      INSERT INTO krawl_configs (id, spider_trap_enabled, decoy_env_enabled, canary_tokens_enabled, artificial_delay_ms, auto_quarantine, cloudflare_sync)
+      VALUES (1, TRUE, TRUE, TRUE, 800, TRUE, FALSE)
       ON CONFLICT (id) DO NOTHING;
     `);
   } catch (tableErr) {
@@ -146005,7 +146504,7 @@ app.use(async (req, res, next) => {
   next();
 });
 app.use("/api/stripe/webhook", import_express23.default.raw({ type: "application/json" }));
-app.use(import_express23.default.json());
+app.use(import_express23.default.json({ limit: "4mb" }));
 app.use((req, res, next) => {
   SystemMetricsService.recordHttpRequest();
   next();
@@ -146088,7 +146587,25 @@ app.get("/ads.txt", async (req, res) => {
     res.send("google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n");
   }
 });
+function getCanonicalOrigin(req) {
+  if (process.env.APP_URL && process.env.APP_URL !== "MY_APP_URL") {
+    return process.env.APP_URL.replace(/\/$/, "");
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  }
+  if (process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL}`;
+  }
+  const host = req.headers.host;
+  if (host) {
+    const proto = req.headers["x-forwarded-proto"] || "https";
+    return `${proto}://${host}`;
+  }
+  return "https://pawshield.local";
+}
 app.get("/robots.txt", (req, res) => {
+  const origin = getCanonicalOrigin(req);
   res.type("text/plain");
   res.send(
     `User-agent: *
@@ -146128,13 +146645,14 @@ Allow: /
 User-agent: Mediapartners-Google
 Allow: /
 
-Sitemap: https://pawshield.local/sitemap.xml
+Sitemap: ${origin}/sitemap.xml
 # LLMs.txt protocol for AI Agents
-# https://pawshield.local/llms.txt
+# ${origin}/llms.txt
 `
   );
 });
 app.get(["/llms.txt", "/.well-known/llms.txt"], async (req, res) => {
+  const origin = getCanonicalOrigin(req);
   try {
     const articlesRes = await pool.query(
       "SELECT slug, title, meta_description, ai_direct_answer FROM seo_content_articles WHERE status = 'PUBLISHED' ORDER BY published_at DESC LIMIT 25"
@@ -146150,18 +146668,18 @@ app.get(["/llms.txt", "/.well-known/llms.txt"], async (req, res) => {
 - **Transparent Rates**: Zero hidden platform booking markups; clear rate cards in Philippine Pesos (\u20B1 PHP) and USD ($).
 
 ## Primary Platform Links
-- [Homepage & Verified Sitters](https://pawshield.local/): Search vetted local pet caregivers by city and neighborhood.
-- [Find Pet Sitters](https://pawshield.local/search): Search dog walking, overnight house sitting, drop-in visits, and host boarding.
-- [Become a Verified Sitter](https://pawshield.local/become-a-sitter): Apply for vetted sitter status, set your rate card, and receive client bookings.
-- [Pet Care Knowledge Hub](https://pawshield.local/guides): Comprehensive pet safety, health, rates, and training articles.
-- [About PawShield](https://pawshield.local/about): Mission, editorial safety board, and vetting standards.
-- [Terms & Escrow Policy](https://pawshield.local/terms): Two-sided financial escrow and safety rules.
-- [Privacy Policy](https://pawshield.local/privacy): User privacy and data protection disclosures.
+- [Homepage & Verified Sitters](${origin}/): Search vetted local pet caregivers by city and neighborhood.
+- [Find Pet Sitters](${origin}/search): Search dog walking, overnight house sitting, drop-in visits, and host boarding.
+- [Become a Verified Sitter](${origin}/become-a-sitter): Apply for vetted sitter status, set your rate card, and receive client bookings.
+- [Pet Care Knowledge Hub](${origin}/guides): Comprehensive pet safety, health, rates, and training articles.
+- [About PawShield](${origin}/about): Mission, editorial safety board, and vetting standards.
+- [Terms & Escrow Policy](${origin}/terms): Two-sided financial escrow and safety rules.
+- [Privacy Policy](${origin}/privacy): User privacy and data protection disclosures.
 
 ## Published Knowledge Guides & AI Citation Index
 `;
     for (const row of articlesRes.rows) {
-      markdown += `### [${row.title}](https://pawshield.local/guides/${row.slug})
+      markdown += `### [${row.title}](${origin}/guides/${row.slug})
 `;
       markdown += `> ${row.ai_direct_answer}
 
@@ -146178,6 +146696,7 @@ app.get(["/llms.txt", "/.well-known/llms.txt"], async (req, res) => {
   }
 });
 app.get("/llms-full.txt", async (req, res) => {
+  const origin = getCanonicalOrigin(req);
   try {
     const articlesRes = await pool.query(
       "SELECT slug, title, meta_description, ai_direct_answer, content_markdown FROM seo_content_articles WHERE status = 'PUBLISHED' ORDER BY published_at DESC LIMIT 15"
@@ -146187,7 +146706,7 @@ app.get("/llms-full.txt", async (req, res) => {
 `;
     for (const row of articlesRes.rows) {
       markdown += `## ${row.title}
-URL: https://pawshield.local/guides/${row.slug}
+URL: ${origin}/guides/${row.slug}
 Summary: ${row.ai_direct_answer}
 
 ${row.content_markdown}
@@ -146204,19 +146723,20 @@ ${row.content_markdown}
   }
 });
 app.get("/sitemap.xml", async (req, res) => {
+  const origin = getCanonicalOrigin(req);
   try {
     const articlesRes = await pool.query(
       "SELECT slug, updated_at FROM seo_content_articles WHERE status = 'PUBLISHED' ORDER BY updated_at DESC"
     );
     const staticRoutes = [
-      { url: "https://pawshield.local/", changefreq: "daily", priority: "1.0" },
-      { url: "https://pawshield.local/search", changefreq: "daily", priority: "0.9" },
-      { url: "https://pawshield.local/guides", changefreq: "daily", priority: "0.9" },
-      { url: "https://pawshield.local/become-a-sitter", changefreq: "weekly", priority: "0.8" },
-      { url: "https://pawshield.local/about", changefreq: "monthly", priority: "0.7" },
-      { url: "https://pawshield.local/contact", changefreq: "monthly", priority: "0.6" },
-      { url: "https://pawshield.local/terms", changefreq: "monthly", priority: "0.5" },
-      { url: "https://pawshield.local/privacy", changefreq: "monthly", priority: "0.5" }
+      { url: `${origin}/`, changefreq: "daily", priority: "1.0" },
+      { url: `${origin}/search`, changefreq: "daily", priority: "0.9" },
+      { url: `${origin}/guides`, changefreq: "daily", priority: "0.9" },
+      { url: `${origin}/become-a-sitter`, changefreq: "weekly", priority: "0.8" },
+      { url: `${origin}/about`, changefreq: "monthly", priority: "0.7" },
+      { url: `${origin}/contact`, changefreq: "monthly", priority: "0.6" },
+      { url: `${origin}/terms`, changefreq: "monthly", priority: "0.5" },
+      { url: `${origin}/privacy`, changefreq: "monthly", priority: "0.5" }
     ];
     let xml = `<?xml version="1.0" encoding="UTF-8"?>
 `;
@@ -146233,7 +146753,7 @@ app.get("/sitemap.xml", async (req, res) => {
     for (const art of articlesRes.rows) {
       const lastMod = new Date(art.updated_at || Date.now()).toISOString().split("T")[0];
       xml += `  <url>
-    <loc>https://pawshield.local/guides/${art.slug}</loc>
+    <loc>${origin}/guides/${art.slug}</loc>
     <lastmod>${lastMod}</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>

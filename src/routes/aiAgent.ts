@@ -330,8 +330,19 @@ Provide a concise, professional diagnostic report:
     const calculatedHealthScore = checks.some(c => c.status === "FAILED") ? 72 : checks.some(c => c.status === "WARNING") ? 92 : 98;
     const aiEngineName = aiClient ? "Gemini 3.8 Flash (Server-Side)" : "Antigravity Built-in QA Engine (Free / Zero Token)";
 
-    // Save to ai_system_audits for permanent historical date retrieval
+    // Ensure ai_system_audits table exists and save for permanent historical date retrieval
     try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS ai_system_audits (
+          id SERIAL PRIMARY KEY,
+          health_score INTEGER NOT NULL DEFAULT 100,
+          status TEXT NOT NULL DEFAULT 'OPTIMAL',
+          ai_engine TEXT NOT NULL DEFAULT 'Antigravity Built-in QA Engine',
+          checks JSONB NOT NULL DEFAULT '[]'::jsonb,
+          ai_report TEXT,
+          created_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
       await pool.query(`
         INSERT INTO ai_system_audits (health_score, status, ai_engine, checks, ai_report, created_at)
         VALUES ($1, $2, $3, $4, $5, NOW())
@@ -362,6 +373,18 @@ Provide a concise, professional diagnostic report:
 // GET /api/ai-agent/historical-audits - Fetch past system audits by date
 aiAgentRouter.get("/historical-audits", async (req: AuthRequest, res: Response) => {
   try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS ai_system_audits (
+        id SERIAL PRIMARY KEY,
+        health_score INTEGER NOT NULL DEFAULT 100,
+        status TEXT NOT NULL DEFAULT 'OPTIMAL',
+        ai_engine TEXT NOT NULL DEFAULT 'Antigravity Built-in QA Engine',
+        checks JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_report TEXT,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+
     const audits = await pool.query(`
       SELECT id, health_score, status, ai_engine, checks, ai_report, created_at
       FROM ai_system_audits

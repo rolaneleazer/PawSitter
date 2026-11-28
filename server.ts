@@ -65,8 +65,11 @@ async function initDbTables() {
             to_regclass('public.reviews') AS reviews_tbl,
             to_regclass('public.seo_content_articles') AS seo_tbl,
             to_regclass('public.google_search_console_configs') AS gsc_tbl,
+            to_regclass('public.google_analytics_configs') AS ga_tbl,
+            to_regclass('public.referral_platform_configs') AS ref_cfg_tbl,
             to_regclass('public.service_rate_policies') AS policies_tbl,
-            to_regclass('public.krawl_configs') AS krawl_tbl
+            to_regclass('public.krawl_configs') AS krawl_tbl,
+            to_regclass('public.ai_system_audits') AS sys_audits_tbl
         `);
         const status = checkRes.rows[0] || {};
         const allCoreTablesExist = Boolean(
@@ -74,8 +77,11 @@ async function initDbTables() {
             status.reviews_tbl &&
             status.seo_tbl &&
             status.gsc_tbl &&
+            status.ga_tbl &&
+            status.ref_cfg_tbl &&
             status.policies_tbl &&
-            status.krawl_tbl
+            status.krawl_tbl &&
+            status.sys_audits_tbl
         );
         if (allCoreTablesExist) {
           const seededCheck = await pool.query("SELECT 1 FROM users LIMIT 1");
@@ -448,6 +454,16 @@ async function initDbTables() {
         created_at TIMESTAMP DEFAULT NOW()
       );
 
+      CREATE TABLE IF NOT EXISTS ai_system_audits (
+        id SERIAL PRIMARY KEY,
+        health_score INTEGER NOT NULL DEFAULT 100,
+        status TEXT NOT NULL DEFAULT 'OPTIMAL',
+        ai_engine TEXT NOT NULL DEFAULT 'Antigravity Built-in QA Engine',
+        checks JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_report TEXT,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
       CREATE TABLE IF NOT EXISTS ai_ux_audits (
         id SERIAL PRIMARY KEY,
         target_device TEXT NOT NULL DEFAULT 'Mobile (iOS & Android)',
@@ -630,6 +646,61 @@ async function initDbTables() {
 
       INSERT INTO google_search_console_configs (id, site_url, verification_tag, is_verified, sitemap_url, target_country)
       VALUES (1, 'https://pawshield.ph', 'google-site-verification=GSC_PAWSHIELD_AUTH_2026_TOKEN', TRUE, 'https://pawshield.ph/sitemap.xml', 'Philippines (PH)')
+      ON CONFLICT (id) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS referral_platform_configs (
+        id INTEGER PRIMARY KEY DEFAULT 1,
+        referrer_reward_php INTEGER NOT NULL DEFAULT 250,
+        referee_discount_php INTEGER NOT NULL DEFAULT 150,
+        min_payout_php INTEGER NOT NULL DEFAULT 250,
+        payout_schedule TEXT NOT NULL DEFAULT 'Immediate / Manual',
+        program_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+
+      INSERT INTO referral_platform_configs (id, referrer_reward_php, referee_discount_php, min_payout_php, payout_schedule, program_enabled)
+      VALUES (1, 250, 150, 250, 'Immediate / Manual', TRUE)
+      ON CONFLICT (id) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS google_analytics_configs (
+        id INTEGER PRIMARY KEY DEFAULT 1,
+        measurement_id TEXT NOT NULL DEFAULT 'G-PWSHLD2026',
+        gtm_container_id TEXT DEFAULT 'GTM-PWSHLD',
+        tracking_enabled BOOLEAN DEFAULT TRUE,
+        custom_events_enabled BOOLEAN DEFAULT TRUE,
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+
+      INSERT INTO google_analytics_configs (id, measurement_id, gtm_container_id, tracking_enabled, custom_events_enabled)
+      VALUES (1, 'G-PWSHLD2026', 'GTM-PWSHLD', TRUE, TRUE)
+      ON CONFLICT (id) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS krawl_attack_logs (
+        id SERIAL PRIMARY KEY,
+        ip_address TEXT NOT NULL,
+        user_agent TEXT,
+        target_path TEXT NOT NULL,
+        attack_type TEXT NOT NULL,
+        payload TEXT,
+        action_taken TEXT NOT NULL DEFAULT 'TRAPPED',
+        delay_ms INTEGER DEFAULT 500,
+        reputation_score INTEGER DEFAULT 80,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS krawl_configs (
+        id SERIAL PRIMARY KEY,
+        spider_trap_enabled BOOLEAN DEFAULT TRUE,
+        decoy_env_enabled BOOLEAN DEFAULT TRUE,
+        canary_tokens_enabled BOOLEAN DEFAULT TRUE,
+        artificial_delay_ms INTEGER DEFAULT 800,
+        auto_quarantine BOOLEAN DEFAULT TRUE,
+        cloudflare_sync BOOLEAN DEFAULT FALSE,
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+
+      INSERT INTO krawl_configs (id, spider_trap_enabled, decoy_env_enabled, canary_tokens_enabled, artificial_delay_ms, auto_quarantine, cloudflare_sync)
+      VALUES (1, TRUE, TRUE, TRUE, 800, TRUE, FALSE)
       ON CONFLICT (id) DO NOTHING;
     `);
   } catch (tableErr) {
@@ -911,7 +982,7 @@ app.use(async (req, res, next) => {
 // Webhooks need raw body for signature verification
 app.use("/api/stripe/webhook", express.raw({ type: "application/json" }));
 
-app.use(express.json());
+app.use(express.json({ limit: "4mb" }));
 
 // Track real-time HTTP traffic and throughput for System Process Monitor
 app.use((req, res, next) => {
@@ -1004,8 +1075,27 @@ app.get("/ads.txt", async (req, res) => {
   }
 });
 
+function getCanonicalOrigin(req: express.Request): string {
+  if (process.env.APP_URL && process.env.APP_URL !== "MY_APP_URL") {
+    return process.env.APP_URL.replace(/\/$/, "");
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  }
+  if (process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL}`;
+  }
+  const host = req.headers.host;
+  if (host) {
+    const proto = (req.headers["x-forwarded-proto"] as string) || "https";
+    return `${proto}://${host}`;
+  }
+  return "https://pawshield.local";
+}
+
 // robots.txt with AI Crawlers explicitly welcomed & Krawl Web Deception Honeypot path traps
 app.get("/robots.txt", (req, res) => {
+  const origin = getCanonicalOrigin(req);
   res.type("text/plain");
   res.send(
     `User-agent: *
@@ -1045,15 +1135,16 @@ Allow: /
 User-agent: Mediapartners-Google
 Allow: /
 
-Sitemap: https://pawshield.local/sitemap.xml
+Sitemap: ${origin}/sitemap.xml
 # LLMs.txt protocol for AI Agents
-# https://pawshield.local/llms.txt
+# ${origin}/llms.txt
 `
   );
 });
 
 // llms.txt standard protocol endpoint for AI Search Platforms (ChatGPT, Perplexity, Claude, Copilot)
 app.get(["/llms.txt", "/.well-known/llms.txt"], async (req, res) => {
+  const origin = getCanonicalOrigin(req);
   try {
     const articlesRes = await pool.query(
       "SELECT slug, title, meta_description, ai_direct_answer FROM seo_content_articles WHERE status = 'PUBLISHED' ORDER BY published_at DESC LIMIT 25"
@@ -1070,19 +1161,19 @@ app.get(["/llms.txt", "/.well-known/llms.txt"], async (req, res) => {
 - **Transparent Rates**: Zero hidden platform booking markups; clear rate cards in Philippine Pesos (₱ PHP) and USD ($).
 
 ## Primary Platform Links
-- [Homepage & Verified Sitters](https://pawshield.local/): Search vetted local pet caregivers by city and neighborhood.
-- [Find Pet Sitters](https://pawshield.local/search): Search dog walking, overnight house sitting, drop-in visits, and host boarding.
-- [Become a Verified Sitter](https://pawshield.local/become-a-sitter): Apply for vetted sitter status, set your rate card, and receive client bookings.
-- [Pet Care Knowledge Hub](https://pawshield.local/guides): Comprehensive pet safety, health, rates, and training articles.
-- [About PawShield](https://pawshield.local/about): Mission, editorial safety board, and vetting standards.
-- [Terms & Escrow Policy](https://pawshield.local/terms): Two-sided financial escrow and safety rules.
-- [Privacy Policy](https://pawshield.local/privacy): User privacy and data protection disclosures.
+- [Homepage & Verified Sitters](${origin}/): Search vetted local pet caregivers by city and neighborhood.
+- [Find Pet Sitters](${origin}/search): Search dog walking, overnight house sitting, drop-in visits, and host boarding.
+- [Become a Verified Sitter](${origin}/become-a-sitter): Apply for vetted sitter status, set your rate card, and receive client bookings.
+- [Pet Care Knowledge Hub](${origin}/guides): Comprehensive pet safety, health, rates, and training articles.
+- [About PawShield](${origin}/about): Mission, editorial safety board, and vetting standards.
+- [Terms & Escrow Policy](${origin}/terms): Two-sided financial escrow and safety rules.
+- [Privacy Policy](${origin}/privacy): User privacy and data protection disclosures.
 
 ## Published Knowledge Guides & AI Citation Index
 `;
 
     for (const row of articlesRes.rows) {
-      markdown += `### [${row.title}](https://pawshield.local/guides/${row.slug})\n`;
+      markdown += `### [${row.title}](${origin}/guides/${row.slug})\n`;
       markdown += `> ${row.ai_direct_answer}\n\n`;
       markdown += `${row.meta_description}\n\n`;
     }
@@ -1097,6 +1188,7 @@ app.get(["/llms.txt", "/.well-known/llms.txt"], async (req, res) => {
 
 // llms-full.txt - In-depth content index for LLM deep context ingestion
 app.get("/llms-full.txt", async (req, res) => {
+  const origin = getCanonicalOrigin(req);
   try {
     const articlesRes = await pool.query(
       "SELECT slug, title, meta_description, ai_direct_answer, content_markdown FROM seo_content_articles WHERE status = 'PUBLISHED' ORDER BY published_at DESC LIMIT 15"
@@ -1104,7 +1196,7 @@ app.get("/llms-full.txt", async (req, res) => {
 
     let markdown = `# PawShield Comprehensive Knowledge Hub & AI Context File\n\n`;
     for (const row of articlesRes.rows) {
-      markdown += `## ${row.title}\nURL: https://pawshield.local/guides/${row.slug}\nSummary: ${row.ai_direct_answer}\n\n${row.content_markdown}\n\n---\n\n`;
+      markdown += `## ${row.title}\nURL: ${origin}/guides/${row.slug}\nSummary: ${row.ai_direct_answer}\n\n${row.content_markdown}\n\n---\n\n`;
     }
 
     res.type("text/plain; charset=utf-8");
@@ -1117,20 +1209,21 @@ app.get("/llms-full.txt", async (req, res) => {
 
 // Dynamic XML Sitemap for Google, Bing, and Search Engine Indexing
 app.get("/sitemap.xml", async (req, res) => {
+  const origin = getCanonicalOrigin(req);
   try {
     const articlesRes = await pool.query(
       "SELECT slug, updated_at FROM seo_content_articles WHERE status = 'PUBLISHED' ORDER BY updated_at DESC"
     );
 
     const staticRoutes = [
-      { url: "https://pawshield.local/", changefreq: "daily", priority: "1.0" },
-      { url: "https://pawshield.local/search", changefreq: "daily", priority: "0.9" },
-      { url: "https://pawshield.local/guides", changefreq: "daily", priority: "0.9" },
-      { url: "https://pawshield.local/become-a-sitter", changefreq: "weekly", priority: "0.8" },
-      { url: "https://pawshield.local/about", changefreq: "monthly", priority: "0.7" },
-      { url: "https://pawshield.local/contact", changefreq: "monthly", priority: "0.6" },
-      { url: "https://pawshield.local/terms", changefreq: "monthly", priority: "0.5" },
-      { url: "https://pawshield.local/privacy", changefreq: "monthly", priority: "0.5" },
+      { url: `${origin}/`, changefreq: "daily", priority: "1.0" },
+      { url: `${origin}/search`, changefreq: "daily", priority: "0.9" },
+      { url: `${origin}/guides`, changefreq: "daily", priority: "0.9" },
+      { url: `${origin}/become-a-sitter`, changefreq: "weekly", priority: "0.8" },
+      { url: `${origin}/about`, changefreq: "monthly", priority: "0.7" },
+      { url: `${origin}/contact`, changefreq: "monthly", priority: "0.6" },
+      { url: `${origin}/terms`, changefreq: "monthly", priority: "0.5" },
+      { url: `${origin}/privacy`, changefreq: "monthly", priority: "0.5" },
     ];
 
     let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
@@ -1142,7 +1235,7 @@ app.get("/sitemap.xml", async (req, res) => {
 
     for (const art of articlesRes.rows) {
       const lastMod = new Date(art.updated_at || Date.now()).toISOString().split("T")[0];
-      xml += `  <url>\n    <loc>https://pawshield.local/guides/${art.slug}</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.85</priority>\n  </url>\n`;
+      xml += `  <url>\n    <loc>${origin}/guides/${art.slug}</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.85</priority>\n  </url>\n`;
     }
 
     xml += `</urlset>`;

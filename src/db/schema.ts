@@ -429,6 +429,16 @@ export const appBugReports = pgTable("app_bug_reports", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const aiSystemAudits = pgTable("ai_system_audits", {
+  id: serial("id").primaryKey(),
+  healthScore: integer("health_score").notNull().default(100),
+  status: text("status").notNull().default("OPTIMAL"),
+  aiEngine: text("ai_engine").notNull().default("Antigravity Built-in QA Engine"),
+  checks: jsonb("checks").notNull().default([]),
+  aiReport: text("ai_report"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const bookingMessages = pgTable("booking_messages", {
   id: serial("id").primaryKey(),
   bookingId: integer("booking_id").references(() => bookings.id, { onDelete: "cascade" }).notNull(),
