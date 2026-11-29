@@ -64,6 +64,10 @@ export function AdminLiveInboxPage() {
   const [replyDraft, setReplyDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [wsLive, setWsLive] = useState(false);
+  const [showEmailComposer, setShowEmailComposer] = useState(false);
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailBody, setEmailBody] = useState("");
+  const [sendingEmail, setSendingEmail] = useState(false);
 
   const selectedIdRef = useRef<number | null>(selectedId);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -297,6 +301,42 @@ export function AdminLiveInboxPage() {
     }
   };
 
+  const handleSendEmailFollowUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedId || !activeConversation || !emailBody.trim() || sendingEmail) return;
+    setSendingEmail(true);
+    try {
+      const token = await getToken();
+      const res = await fetch(`/api/v1/admin/live-inbox/conversations/${selectedId}/email-reply`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          subject:
+            emailSubject.trim() || `Re: Your ${activeConversation.interest} inquiry`,
+          body: emailBody.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.sent) {
+        addToast(data.error || "Failed to send Lark Mail follow-up", "error");
+        return;
+      }
+      if (data.chatMessage) {
+        setMessages((prev) => mergeUniqueMessages(prev, [data.chatMessage]));
+      }
+      setEmailBody("");
+      setShowEmailComposer(false);
+      addToast(`Email follow-up sent to ${activeConversation.customerEmail} via Global Lark Mail`, "success");
+    } catch {
+      addToast("Network error sending email follow-up", "error");
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
   const waitingCount = conversations.filter((c) => c.status === "WAITING_ADMIN").length;
   const openCount = conversations.filter((c) => c.status === "OPEN").length;
   const unreadTotal = conversations.reduce((sum, c) => sum + c.unreadAdminCount, 0);
@@ -323,11 +363,11 @@ export function AdminLiveInboxPage() {
             <ExternalLink className="w-3.5 h-3.5" />
           </Link>
           <Link
-            to="/admin/integrations-setup"
+            to="/admin/environment?service=lark-mail"
             className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Settings className="w-3.5 h-3.5" />
-            <span>Lark SMTP Setup</span>
+            <span>Global Lark Mail</span>
           </Link>
           <button
             type="button"
@@ -529,7 +569,20 @@ export function AdminLiveInboxPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowEmailComposer((prev) => !prev);
+                      if (!emailSubject && activeConversation) {
+                        setEmailSubject(`Re: Your ${activeConversation.interest} inquiry`);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-teal-800 text-xs font-semibold hover:bg-teal-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>{showEmailComposer ? "Close Email" : "Email Reply"}</span>
+                  </button>
                   <Link
                     to={`/admin/crm?contact=${activeConversation.crmContactId}`}
                     className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
@@ -557,6 +610,54 @@ export function AdminLiveInboxPage() {
                   )}
                 </div>
               </div>
+
+              {/* Optional Global Lark Mail Follow-Up Composer */}
+              {showEmailComposer && (
+                <form
+                  onSubmit={handleSendEmailFollowUp}
+                  className="p-4 bg-slate-50 border-b border-slate-200 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span className="font-semibold text-slate-900">
+                      Send Email Follow-Up via Global Lark Mail
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500">
+                      To: {activeConversation.customerEmail}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                    placeholder="Email subject..."
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-teal-600"
+                  />
+                  <textarea
+                    rows={3}
+                    value={emailBody}
+                    onChange={(e) => setEmailBody(e.target.value)}
+                    placeholder={`Write an email follow-up to ${activeConversation.customerName}...`}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-teal-600 resize-y"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowEmailComposer(false)}
+                      className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={sendingEmail || !emailBody.trim()}
+                      className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>{sendingEmail ? "Sending Email..." : "Send via Lark Mail"}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {/* Messages Stream */}
               <div className="flex-1 overflow-y-auto p-5 space-y-3.5 bg-slate-50/50 max-h-[450px]">

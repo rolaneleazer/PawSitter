@@ -1182,12 +1182,18 @@ adminRouter.post("/environment/test-db", requireRole(["ADMIN"]), async (req: Aut
   }
 });
 
-// POST /api/v1/admin/environment/save - Save runtime configuration override
+// POST /api/v1/admin/environment/save - Save non-secret runtime configuration override
 adminRouter.post("/environment/save", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
     const { configKey, configValue, category, description } = req.body;
     if (!configKey || configValue === undefined) {
       return res.status(400).json({ error: "Config key and value are required" });
+    }
+    const { isProtectedSecretKey } = await import("../services/EnvironmentHubService.ts");
+    if (isProtectedSecretKey(String(configKey))) {
+      return res.status(403).json({
+        error: `Protected secret "${configKey}" cannot be stored via browser UI. Configure it in Settings > Secrets or Vercel Environment Variables.`,
+      });
     }
 
     const existing = await db

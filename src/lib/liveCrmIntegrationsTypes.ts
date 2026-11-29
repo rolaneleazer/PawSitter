@@ -76,6 +76,11 @@ export interface CentralizedIntegrationSettings {
     notifyToEmail: string;
     notifyOnNewChat: boolean;
     notifyOnCustomerReply: boolean;
+    imapEnabled: boolean;
+    imapHost: string;
+    imapPort: number;
+    imapSecure: boolean;
+    imapMailbox: string;
   };
   googleAnalytics: {
     enabled: boolean;
@@ -166,6 +171,11 @@ export const DEFAULT_CENTRALIZED_INTEGRATION_SETTINGS: CentralizedIntegrationSet
     notifyToEmail: "info@git-stack.org",
     notifyOnNewChat: true,
     notifyOnCustomerReply: true,
+    imapEnabled: true,
+    imapHost: "imap.larksuite.com",
+    imapPort: 993,
+    imapSecure: true,
+    imapMailbox: "INBOX",
   },
   googleAnalytics: {
     enabled: true,
@@ -220,6 +230,11 @@ export function mergeIntegrationSettings(
       notifyToEmail: typeof raw.smtp?.notifyToEmail === "string" ? raw.smtp.notifyToEmail.trim().slice(0, 160) : def.smtp.notifyToEmail,
       notifyOnNewChat: typeof raw.smtp?.notifyOnNewChat === "boolean" ? raw.smtp.notifyOnNewChat : def.smtp.notifyOnNewChat,
       notifyOnCustomerReply: typeof raw.smtp?.notifyOnCustomerReply === "boolean" ? raw.smtp.notifyOnCustomerReply : def.smtp.notifyOnCustomerReply,
+      imapEnabled: typeof raw.smtp?.imapEnabled === "boolean" ? raw.smtp.imapEnabled : def.smtp.imapEnabled,
+      imapHost: typeof raw.smtp?.imapHost === "string" && raw.smtp.imapHost.trim() ? raw.smtp.imapHost.trim().slice(0, 140) : def.smtp.imapHost,
+      imapPort: Number(raw.smtp?.imapPort) > 0 && Number(raw.smtp?.imapPort) <= 65535 ? Number(raw.smtp?.imapPort) : def.smtp.imapPort,
+      imapSecure: typeof raw.smtp?.imapSecure === "boolean" ? raw.smtp.imapSecure : def.smtp.imapSecure,
+      imapMailbox: typeof raw.smtp?.imapMailbox === "string" && raw.smtp.imapMailbox.trim() ? raw.smtp.imapMailbox.trim().slice(0, 80) : def.smtp.imapMailbox,
     },
     googleAnalytics: {
       enabled: typeof raw.googleAnalytics?.enabled === "boolean" ? raw.googleAnalytics.enabled : def.googleAnalytics.enabled,

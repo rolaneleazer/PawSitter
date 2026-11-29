@@ -49,7 +49,6 @@ export function AdminLayout({ children }: AdminLayoutProps = {}) {
       groupTitle: "Governance & Monetization",
       items: [
         { name: "Google Analytics, GSC & Trends", path: "/admin/google-hub", icon: TrendingUp, badge: "Unified", badgeColor: "bg-teal-100 text-teal-800" },
-        { name: "Centralized Setup & SMTP", path: "/admin/integrations-setup", icon: Sliders, badge: "Lark SMTP", badgeColor: "bg-emerald-100 text-emerald-800" },
         { name: "Sitter Payouts & Escrow", path: "/admin/payouts", icon: Wallet, badge: "Disburse", badgeColor: "bg-emerald-100 text-emerald-800" },
         { name: "Sitter Free Limit & Paywall", path: "/admin/sitter-paywall", icon: Lock, badge: "3-Cap", badgeColor: "bg-purple-100 text-purple-800" },
         { name: "Sitter Rates & Price Caps", path: "/admin/sitter-rates", icon: Tag, badge: "Policy", badgeColor: "bg-teal-100 text-teal-800" },
@@ -76,7 +75,7 @@ export function AdminLayout({ children }: AdminLayoutProps = {}) {
         { name: "AI QA & Bug Verifier", path: "/admin/ai-qa", icon: Zap, badge: "Dual-Agent", badgeColor: "bg-purple-100 text-purple-800" },
         { name: "AI Bug & Error Inspector", path: "/admin/bugs", icon: Bot, badge: "Historical", badgeColor: "bg-indigo-100 text-indigo-800" },
         { name: "Database & Tables Explorer", path: "/admin/database", icon: Database, badge: "Postgres", badgeColor: "bg-blue-100 text-blue-800" },
-        { name: "Environment & API Keys", path: "/admin/environment", icon: Server, badge: "Config", badgeColor: "bg-emerald-100 text-emerald-800" },
+        { name: "Environment & Lark Mail", path: "/admin/environment", icon: Server, badge: "Global Hub", badgeColor: "bg-teal-100 text-teal-800" },
         { name: "Krawl Honey-Trap", path: "/admin/krawl", icon: Radar, badge: "Active", badgeColor: "bg-rose-100 text-rose-800" },
         { name: "Role Notifications", path: "/notifications", icon: Bell },
         { name: "System Audit Logs", path: "/admin/audit-logs", icon: ScrollText },

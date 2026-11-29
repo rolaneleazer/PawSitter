@@ -10,6 +10,7 @@ import {
   listCrmContacts,
   postAdminReply,
   postVisitorMessage,
+  sendAdminEmailFollowUp,
   startVisitorLiveChat,
   updateConversationStatus,
   updateCrmContact,
@@ -167,6 +168,31 @@ adminLiveInboxRouter.post(
       res.status(201).json(result);
     } catch (err: any) {
       res.status(400).json({ error: err?.message || "Failed to send reply." });
+    }
+  }
+);
+
+adminLiveInboxRouter.post(
+  "/conversations/:id/email-reply",
+  requireAuth,
+  requireRole(["ADMIN"]),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: "Invalid conversation ID." });
+        return;
+      }
+      const adminName = req.user?.name || req.user?.email || "Support Team";
+      const result = await sendAdminEmailFollowUp({
+        conversationId: id,
+        adminName,
+        subject: String(req.body?.subject || ""),
+        body: String(req.body?.body || ""),
+      });
+      res.status(result.sent ? 200 : 400).json(result);
+    } catch (err: any) {
+      res.status(400).json({ sent: false, error: err?.message || "Failed to send email follow-up." });
     }
   }
 );

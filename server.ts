@@ -41,6 +41,7 @@ import {
 } from "./src/routes/integrationsAndHub.ts";
 import { attachLiveChatWebSocketServer } from "./src/services/LiveChatCrmService.ts";
 import { codeAuditorRouter } from "./src/routes/codeAuditor.ts";
+import { environmentHubRouter } from "./src/routes/environmentHub.ts";
 import {
   loadAiVisibilitySettings,
   loadPublishedGuides,
@@ -1231,6 +1232,7 @@ app.use("/api/v1/admin/crm", requireAuth, adminCrmRouter);
 app.use("/api/v1/admin/integrations", requireAuth, adminIntegrationsRouter);
 app.use("/api/v1/admin/google-hub", requireAuth, adminGoogleHubRouter);
 app.use("/api/v1/admin/code-auditor", requireAuth, codeAuditorRouter);
+app.use("/api/v1/admin/environment-hub", requireAuth, environmentHubRouter);
 app.use("/api/v1/admin/social-growth", requireAuth, socialGrowthRouter);
 app.use("/api/v1/admin/ai-visibility", requireAuth, aiVisibilityRouter);
 app.use("/api/v1/admin", requireAuth, adminRouter);

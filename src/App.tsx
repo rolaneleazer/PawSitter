@@ -239,7 +239,7 @@ export default function App() {
                         <Route path="live-inbox" element={<AdminLiveInboxPage />} />
                         <Route path="crm" element={<AdminCrmPage />} />
                         <Route path="google-hub" element={<AdminGoogleHubPage />} />
-                        <Route path="integrations-setup" element={<AdminIntegrationsSetupPage />} />
+                        <Route path="integrations-setup" element={<Navigate to="/admin/environment?service=lark-mail" replace />} />
                         <Route path="google-analytics" element={<AdminGoogleAnalyticsPage />} />
                         <Route path="search-console" element={<AdminSearchConsolePage />} />
                         <Route path="ai-visibility" element={<AdminAiVisibilityPage />} />

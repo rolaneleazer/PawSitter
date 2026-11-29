@@ -236,99 +236,21 @@ export async function sendLarkSmtpEmail(params: {
   subject: string;
   text: string;
   html?: string;
+  moduleSource?: string;
 }): Promise<{ sent: boolean; messageId?: string; smtpHost: string; error?: string }> {
-  const settings = await loadIntegrationSettings();
-  const smtp = settings.smtp;
-  const pass = process.env.SMTP_PASS?.trim();
-  const recipient = (params.to || smtp.notifyToEmail || smtp.userEmail || "").trim();
-
-  if (!smtp.enabled) {
-    return {
-      sent: false,
-      smtpHost: smtp.host,
-      error: "Lark Mail SMTP notifications are currently paused in Centralized Setup.",
-    };
-  }
-  if (!pass) {
-    return {
-      sent: false,
-      smtpHost: smtp.host,
-      error: "SMTP_PASS secret is not configured in server environment (Settings > Secrets).",
-    };
-  }
-  if (!smtp.userEmail || !recipient) {
-    return {
-      sent: false,
-      smtpHost: smtp.host,
-      error: "Sender email (userEmail) and alert recipient email (notifyToEmail) must be configured.",
-    };
-  }
-
-  try {
-    const transporter = nodemailer.createTransport({
-      host: smtp.host,
-      port: smtp.port,
-      secure: smtp.secure || smtp.port === 465,
-      auth: {
-        user: smtp.userEmail,
-        pass,
-      },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-    });
-
-    const info = await transporter.sendMail({
-      from: `"${smtp.fromName.replace(/"/g, "")}" <${smtp.userEmail}>`,
-      to: recipient,
-      subject: params.subject,
-      text: params.text,
-      html: params.html || `<pre style="font-family:sans-serif;white-space:pre-wrap;">${escapeHtmlText(params.text)}</pre>`,
-    });
-
-    return {
-      sent: true,
-      messageId: info.messageId,
-      smtpHost: smtp.host,
-    };
-  } catch (err: any) {
-    console.error("Lark SMTP send error:", err?.message || err);
-    return {
-      sent: false,
-      smtpHost: smtp.host,
-      error: err?.message || "SMTP delivery failed. Verify host, port 465 SSL, user email, and SMTP_PASS.",
-    };
-  }
+  const { sendGlobalEmail } = await import("./GlobalLarkMailService.ts");
+  return sendGlobalEmail({
+    to: params.to,
+    subject: params.subject,
+    text: params.text,
+    html: params.html,
+    moduleSource: params.moduleSource || "LIVE_CHAT_ALERT",
+  });
 }
 
 export async function sendTestLarkSmtpEmail(targetEmail?: string) {
-  const settings = await loadIntegrationSettings();
-  const site = await loadActiveSiteCmsConfig();
-  const to = (targetEmail || settings.smtp.notifyToEmail || settings.smtp.userEmail).trim();
-  const subject = `[${site.global.siteName}] Lark Mail SMTP Test Confirmation`;
-  const text = [
-    `Hello from ${site.global.siteName}!`,
-    "",
-    "Your Lark Mail SMTP integration is working correctly.",
-    `SMTP Server: ${settings.smtp.host}:${settings.smtp.port} (SSL: ${settings.smtp.secure ? "On" : "Off"})`,
-    `Sender Account: ${settings.smtp.userEmail}`,
-    `Sent At: ${new Date().toISOString()}`,
-    "",
-    "Live Chat customer alerts will now arrive directly in this inbox with a quick link to reply in your Backoffice Inbox.",
-  ].join("\n");
-
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #0f172a; border: 1px solid #e2e8f0; border-radius: 12px;">
-      <h2 style="margin: 0 0 8px; color: #0f766e;">${escapeHtmlText(site.global.siteName)} — Lark Mail SMTP Verified</h2>
-      <p style="margin: 0 0 16px; color: #475569; font-size: 14px;">Your Lark Mail SMTP connection is active and ready to deliver real-time Live Chat customer notifications.</p>
-      <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 16px;">
-        <tr><td style="padding: 6px 0; color: #64748b;">SMTP Host</td><td style="padding: 6px 0; font-family: monospace;">${escapeHtmlText(settings.smtp.host)}:${settings.smtp.port}</td></tr>
-        <tr><td style="padding: 6px 0; color: #64748b;">Sender</td><td style="padding: 6px 0; font-family: monospace;">${escapeHtmlText(settings.smtp.userEmail)}</td></tr>
-        <tr><td style="padding: 6px 0; color: #64748b;">Timestamp</td><td style="padding: 6px 0; font-family: monospace;">${escapeHtmlText(new Date().toISOString())}</td></tr>
-      </table>
-    </div>
-  `;
-
-  return sendLarkSmtpEmail({ to, subject, text, html });
+  const { sendTestGlobalLarkEmail } = await import("./GlobalLarkMailService.ts");
+  return sendTestGlobalLarkEmail(targetEmail);
 }
 
 export async function recordSiteAnalyticsEvent(params: {

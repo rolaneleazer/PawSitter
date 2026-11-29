@@ -430,5 +430,18 @@ export async function bootstrapRemotePostgresSchema(pool: PoolAdapter | any): Pr
       "triggered_by" text DEFAULT 'admin',
       "created_at" timestamp DEFAULT now()
     );
+
+    CREATE TABLE IF NOT EXISTS "global_mail_logs" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "module_source" text NOT NULL DEFAULT 'GLOBAL',
+      "direction" text NOT NULL DEFAULT 'OUTBOUND',
+      "from_email" text NOT NULL DEFAULT '',
+      "to_email" text NOT NULL DEFAULT '',
+      "subject" text NOT NULL DEFAULT '',
+      "status" text NOT NULL DEFAULT 'SENT',
+      "message_id" text,
+      "error_message" text,
+      "created_at" timestamp DEFAULT now()
+    );
   `);
 }

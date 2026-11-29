@@ -849,3 +849,84 @@ export async function deleteCrmContact(id: number): Promise<boolean> {
   const res = await pool.query("DELETE FROM crm_contacts WHERE id = $1 RETURNING id", [id]);
   return res.rows.length > 0;
 }
+
+export async function sendAdminEmailFollowUp(params: {
+  conversationId: number;
+  adminName: string;
+  subject: string;
+  body: string;
+}): Promise<{
+  sent: boolean;
+  messageId?: string;
+  error?: string;
+  chatMessage?: ChatMessageRecord;
+}> {
+  await ensureLiveChatCrmTables();
+  const detail = await getAdminConversationDetail(params.conversationId);
+  if (!detail) {
+    throw new Error("Conversation not found.");
+  }
+
+  const subject = (params.subject || `Re: Your ${detail.conversation.interest} inquiry`).trim().slice(0, 220);
+  const body = (params.body || "").trim().slice(0, 4000);
+  if (!body) throw new Error("Email reply message cannot be empty.");
+
+  const { sendGlobalEmail } = await import("./GlobalLarkMailService.ts");
+  const mailResult = await sendGlobalEmail({
+    to: detail.conversation.customerEmail,
+    subject,
+    text: [
+      `Hi ${detail.conversation.customerName},`,
+      "",
+      body,
+      "",
+      `— ${params.adminName}`,
+    ].join("\n"),
+    moduleSource: "LIVE_CHAT_EMAIL_REPLY",
+  });
+
+  if (!mailResult.sent) {
+    return {
+      sent: false,
+      error: mailResult.error || "Failed to dispatch email reply via Global Lark Mail.",
+    };
+  }
+
+  const transcriptText = `[Email Follow-Up Sent via Lark Mail]\nSubject: ${subject}\n\n${body}`;
+  const msgRes = await pool.query(
+    `INSERT INTO chat_messages (conversation_id, sender_role, sender_name, body)
+     VALUES ($1, 'ADMIN', $2, $3)
+     RETURNING *`,
+    [params.conversationId, params.adminName.slice(0, 80), transcriptText]
+  );
+
+  await pool.query(
+    `UPDATE chat_conversations
+     SET status = CASE WHEN status = 'WAITING_ADMIN' THEN 'OPEN' ELSE status END,
+         unread_admin_count = 0,
+         last_message_preview = $1,
+         last_message_at = NOW()
+     WHERE id = $2`,
+    [`[Email] ${body.slice(0, 150)}`, params.conversationId]
+  );
+
+  await pool.query(
+    `UPDATE crm_contacts
+     SET stage = CASE WHEN stage = 'NEW' THEN 'CONTACTED' ELSE stage END,
+         updated_at = NOW()
+     WHERE id = $1`,
+    [detail.conversation.crmContactId]
+  );
+
+  const chatMessage = mapMessageRow(msgRes.rows[0]);
+  broadcastChatEvent(params.conversationId, {
+    type: "chat:message",
+    data: { conversationId: params.conversationId, message: chatMessage },
+  });
+
+  return {
+    sent: true,
+    messageId: mailResult.messageId,
+    chatMessage,
+  };
+}
