@@ -39,6 +39,7 @@ import type {
 // Allow-listed secret keys per Vault-backed service
 const VAULT_ALLOWED_KEYS_BY_SERVICE: Record<string, string[]> = {
   "lark-mail": ["SMTP_PASS", "IMAP_PASS"],
+  "google-analytics": ["GA4_SERVICE_ACCOUNT_JSON"],
   "stripe-payments": ["STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_WEBHOOK_SECRET"],
   "monetization-growth": ["APIFY_API_TOKEN", "SCRAPECREATORS_API_KEY"],
 };
@@ -46,6 +47,7 @@ const VAULT_ALLOWED_KEYS_BY_SERVICE: Record<string, string[]> = {
 const VAULT_SECRET_LABELS: Record<string, string> = {
   SMTP_PASS: "Lark Mail Authorization Code",
   IMAP_PASS: "Optional Separate IMAP Code",
+  GA4_SERVICE_ACCOUNT_JSON: "GA4 Service Account JSON Key",
   STRIPE_SECRET_KEY: "Stripe Secret Key",
   STRIPE_PUBLISHABLE_KEY: "Stripe Publishable Key",
   STRIPE_WEBHOOK_SECRET: "Stripe Webhook Signing Secret",
@@ -75,6 +77,7 @@ export const PROTECTED_SERVER_SECRET_KEYS = new Set<string>([
   "SUPABASE_SECRET_KEY",
   "APIFY_API_TOKEN",
   "SCRAPECREATORS_API_KEY",
+  "GA4_SERVICE_ACCOUNT_JSON",
 ]);
 
 export function isProtectedSecretKey(key: string): boolean {
@@ -373,48 +376,47 @@ export async function testEnvironmentService(
   }
 
   if (serviceId === "google-analytics") {
-    const settings = await loadIntegrationSettings();
-    const ga = settings.googleAnalytics;
-    const validGa4 = /^G-[A-Z0-9]{6,}$/i.test(ga.measurementId || "");
-    let eventsCount = 0;
-    if (pool) {
-      try {
-        const res = await pool.query("SELECT COUNT(*) AS cnt FROM site_analytics_events");
-        eventsCount = Number(res.rows[0]?.cnt || 0);
-      } catch {
-        // table not created yet
-      }
+    const { testGa4DataApiConnection } = await import("./GoogleAnalyticsDataService.ts");
+    const probe = await testGa4DataApiConnection();
+    const viaVault = probe.credentialSource === "VAULT";
+
+    let status: ServiceConnectionStatus = "unconfigured";
+    let statusLabel = "Not Connected";
+    if (probe.connected) {
+      status = "connected";
+      statusLabel = viaVault ? "Connected (Vault)" : "Connected (GA4 API)";
+    } else if (probe.configured) {
+      status = "disconnected";
+      statusLabel = "GA4 Auth / Access Issue";
+    } else if (probe.propertyId || probe.measurementId) {
+      status = "warning";
+      statusLabel = "Awaiting Service Account";
     }
 
-    if (ga.enabled && validGa4) {
-      return {
-        serviceId,
-        status: "connected",
-        statusLabel: "Connected",
-        message: `GA4 (${ga.measurementId}) active on public pages · ${eventsCount} first-party events logged.`,
-        latencyMs: Date.now() - startedAt,
-        checkedAt: nowIso,
-        details: { measurementId: ga.measurementId, eventsCount },
-      };
+    if (viaVault) {
+      await recordServiceVaultVerification("google-analytics", {
+        status,
+        message: probe.message,
+        latencyMs: probe.latencyMs,
+      }).catch(() => {});
     }
-    if (ga.enabled && ga.trackFirstPartyEvents) {
-      return {
-        serviceId,
-        status: "warning",
-        statusLabel: "First-Party Only",
-        message: `First-party tracker active (${eventsCount} events). Add a valid GA4 Measurement ID (G-...) for external Google Analytics.`,
-        latencyMs: Date.now() - startedAt,
-        checkedAt: nowIso,
-        details: { eventsCount },
-      };
-    }
+
     return {
       serviceId,
-      status: "unconfigured",
-      statusLabel: "Disabled",
-      message: "Google Analytics tracking is paused.",
-      latencyMs: Date.now() - startedAt,
+      status,
+      statusLabel,
+      message: probe.message,
+      latencyMs: probe.latencyMs,
       checkedAt: nowIso,
+      details: {
+        propertyId: probe.propertyId || null,
+        measurementId: probe.measurementId || null,
+        gtmContainerId: probe.gtmContainerId || null,
+        serviceAccountEmail: probe.serviceAccountEmail,
+        realtimeActiveUsers: probe.realtimeActiveUsers,
+        activeUsers7d: probe.activeUsers7d,
+        source: probe.credentialSource,
+      },
     };
   }
 
@@ -761,6 +763,7 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
     stripeWebhookSecret,
     apifySecret,
     scrapeCreatorsSecret,
+    ga4Secret,
   ] = await Promise.all([
     loadIntegrationSettings(),
     loadRuntimeConfigMap(),
@@ -772,8 +775,11 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
     resolveVaultSecret("STRIPE_WEBHOOK_SECRET"),
     resolveVaultSecret("APIFY_API_TOKEN"),
     resolveVaultSecret("SCRAPECREATORS_API_KEY"),
+    resolveVaultSecret("GA4_SERVICE_ACCOUNT_JSON"),
   ]);
   const readiness = getDeploymentReadiness();
+  const { extractSafeServiceAccountMeta } = await import("./GoogleAnalyticsDataService.ts");
+  const ga4SaMeta = extractSafeServiceAccountMeta(ga4Secret.value);
 
   // Run fast non-destructive live checks in parallel on page load
   const [dbProbe, trendsProbe, liveChatProbe, analyticsProbe] = await Promise.all([
@@ -1108,36 +1114,41 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
     },
     {
       id: "google-analytics",
-      name: "Google Analytics (GA4 & GTM)",
-      shortName: "Google Analytics",
+      name: "Google Analytics 4 (Data API & Tags)",
+      shortName: "Google Analytics 4",
       category: "Analytics & Growth",
       summary:
-        "Injects GA4 and Google Tag Manager tags onto public pages and powers real-time traffic analytics in the Google Hub.",
+        "Connects directly to the official Google Analytics 4 Data API using an encrypted Service Account JSON key (zero OAuth popups) and injects GA4/GTM tags on public pages.",
       status: analyticsProbe.status,
       statusLabel: analyticsProbe.statusLabel,
       statusMessage: analyticsProbe.message,
       latencyMs: analyticsProbe.latencyMs,
       checkedAt,
       canTestLive: true,
-      testButtonLabel: "Verify GA4 & Events",
+      testButtonLabel: "Test Live GA4 API",
       setupGuideUrl: "https://analytics.google.com",
-      vaultBacked: false,
-      connectedViaVault: false,
+      vaultBacked: true,
+      connectedViaVault: ga4Secret.source === "VAULT" && analyticsProbe.status === "connected",
+      lastVerifiedAt: ga4Secret.metadata?.lastVerifiedAt || null,
+      lastVerifyMessage: ga4Secret.metadata?.lastVerifyMessage || null,
       highlights: [
+        { label: "Property ID", value: settings.googleAnalytics.propertyId || "Not Set" },
         { label: "Measurement ID", value: settings.googleAnalytics.measurementId || "Not Set" },
-        { label: "GTM", value: settings.googleAnalytics.gtmContainerId || "None" },
+        { label: "Service Account", value: ga4SaMeta.clientEmail || "Not Connected" },
       ],
       fields: [
         {
-          key: "enabled",
-          label: "Enable Analytics Injection",
-          type: "boolean",
-          value: settings.googleAnalytics.enabled,
-          helperText: "Loads GA4 / GTM script tags on all public pages automatically.",
+          key: "propertyId",
+          label: "GA4 Numeric Property ID",
+          type: "text",
+          value: settings.googleAnalytics.propertyId,
+          placeholder: "412345678",
+          required: true,
+          helperText: "Numeric ID from Google Analytics Admin → Property Details (not the G- Measurement ID).",
         },
         {
           key: "measurementId",
-          label: "GA4 Measurement ID",
+          label: "GA4 Measurement ID (Web Stream)",
           type: "text",
           value: settings.googleAnalytics.measurementId,
           placeholder: "G-XXXXXXXXXX",
@@ -1145,20 +1156,57 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
         },
         {
           key: "gtmContainerId",
-          label: "Google Tag Manager ID (Optional)",
+          label: "Google Tag Manager Container ID (Optional)",
           type: "text",
           value: settings.googleAnalytics.gtmContainerId,
           placeholder: "GTM-XXXXXXX",
         },
         {
-          key: "trackFirstPartyEvents",
-          label: "Record First-Party Pageviews & Referrers",
+          key: "enabled",
+          label: "Enable Public GA4 & GTM Tag Injection",
           type: "boolean",
-          value: settings.googleAnalytics.trackFirstPartyEvents,
-          helperText: "Captures privacy-safe pageviews, devices, and UTM channels inside your database.",
+          value: settings.googleAnalytics.enabled,
+          helperText: "Loads official gtag.js / gtm.js scripts on all public storefront routes.",
+        },
+        {
+          key: "customEventsEnabled",
+          label: "Forward Outbound Clicks & Custom Funnel Events",
+          type: "boolean",
+          value: settings.googleAnalytics.customEventsEnabled,
+          helperText: "Emits outbound clicks, search actions, and booking funnel events to GA4.",
         },
       ],
-      secrets: [],
+      secrets: [
+        {
+          key: "GA4_SERVICE_ACCOUNT_JSON",
+          label: "Google Cloud Service Account JSON Key",
+          configured: Boolean(ga4Secret.value),
+          maskedPreview: ga4SaMeta.clientEmail
+            ? `${ga4SaMeta.clientEmail} (••••${ga4SaMeta.keyLast4 || "JSON"})`
+            : ga4Secret.last4
+            ? `••••${ga4Secret.last4}`
+            : null,
+          last4: ga4SaMeta.keyLast4 || ga4Secret.last4,
+          activeSource: ga4Secret.source,
+          vaultEditable: true,
+          inputType: "textarea",
+          source:
+            ga4Secret.source === "VAULT"
+              ? "Encrypted Vault (AES-256-GCM)"
+              : ga4Secret.source === "ENV"
+              ? "Server Environment Fallback"
+              : "Not Connected",
+          required: true,
+          placeholder: ga4SaMeta.clientEmail
+            ? `Saved (${ga4SaMeta.clientEmail}) — paste a new Service Account JSON key to rotate`
+            : '{"type": "service_account", "project_id": "...", "client_email": "...", "private_key": "-----BEGIN PRIVATE KEY-----..."}',
+          hint: "Encrypted AES-256-GCM in PostgreSQL and never returned to the browser. Add the service account client_email as Viewer in GA4 Admin → Property Access Management.",
+          setupGuideUrl: "https://console.cloud.google.com/iam-admin/serviceaccounts",
+          lastVerifiedAt: ga4Secret.metadata?.lastVerifiedAt || null,
+          lastVerifyMessage: ga4Secret.metadata?.lastVerifyMessage || null,
+          lastVerifyLatencyMs: ga4Secret.metadata?.lastVerifyLatencyMs ?? null,
+        },
+      ],
     },
     {
       id: "google-search-console",
@@ -1771,6 +1819,13 @@ export async function updateEnvironmentServiceConfig(
       actor
     );
   } else if (serviceId === "google-analytics") {
+    const cleanProp =
+      typeof values.propertyId === "string"
+        ? values.propertyId.replace(/^properties\//i, "").replace(/[^\d]/g, "").slice(0, 20)
+        : current.googleAnalytics.propertyId;
+    if (cleanProp && !/^\d{6,15}$/.test(cleanProp)) {
+      throw new Error("GA4 Property ID must be a 6–15 digit numeric ID.");
+    }
     await saveIntegrationSettings(
       {
         ...current,
@@ -1780,6 +1835,7 @@ export async function updateEnvironmentServiceConfig(
             typeof values.enabled === "boolean"
               ? values.enabled
               : current.googleAnalytics.enabled,
+          propertyId: cleanProp,
           measurementId:
             typeof values.measurementId === "string"
               ? values.measurementId.trim()
@@ -1788,6 +1844,10 @@ export async function updateEnvironmentServiceConfig(
             typeof values.gtmContainerId === "string"
               ? values.gtmContainerId.trim()
               : current.googleAnalytics.gtmContainerId,
+          customEventsEnabled:
+            typeof values.customEventsEnabled === "boolean"
+              ? values.customEventsEnabled
+              : current.googleAnalytics.customEventsEnabled,
           trackFirstPartyEvents:
             typeof values.trackFirstPartyEvents === "boolean"
               ? values.trackFirstPartyEvents
@@ -1966,6 +2026,13 @@ export async function connectAndVerifyVaultService(
       if (!allowedSecrets.includes(secretKey) || isBootstrapOnlySecret(secretKey)) {
         throw new Error(`Key "${secretKey}" is not permitted for Vault service "${serviceId}".`);
       }
+      if (secretKey === "GA4_SERVICE_ACCOUNT_JSON") {
+        const { parseAndValidateGa4ServiceAccount, clearGa4TokenCache } = await import(
+          "./GoogleAnalyticsDataService.ts"
+        );
+        parseAndValidateGa4ServiceAccount(rawVal.trim());
+        clearGa4TokenCache();
+      }
       await saveVaultSecret({
         secretKey,
         serviceId,
@@ -2000,6 +2067,10 @@ export async function disconnectVaultService(
     throw new Error(`Service "${serviceId}" is not managed by the Encrypted Vault.`);
   }
   const { removedKeys } = await disconnectServiceVaultSecrets(serviceId, actor);
+  if (serviceId === "google-analytics") {
+    const { clearGa4TokenCache } = await import("./GoogleAnalyticsDataService.ts");
+    clearGa4TokenCache();
+  }
   const overview = await getEnvironmentHubOverview();
   return { removedKeys, overview };
 }

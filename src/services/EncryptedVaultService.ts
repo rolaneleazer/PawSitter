@@ -284,8 +284,8 @@ export async function saveVaultSecret(params: {
   if (!cleanValue) {
     throw new Error(`Secret value for ${normalizedKey} cannot be empty.`);
   }
-  if (cleanValue.length > 4096) {
-    throw new Error("Secret value exceeds maximum allowed length (4096 characters).");
+  if (cleanValue.length > 16384) {
+    throw new Error("Secret value exceeds maximum allowed length (16384 characters).");
   }
   if (!pool) {
     throw new Error("Database connection is required to save encrypted Vault secrets.");

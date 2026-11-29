@@ -35,6 +35,7 @@ export interface EnvironmentSecretStatus {
   required: boolean;
   hint: string;
   placeholder?: string;
+  inputType?: "password" | "textarea";
   setupGuideUrl: string;
   lastVerifiedAt?: string | null;
   lastVerifyMessage?: string | null;

@@ -2468,10 +2468,11 @@ export function AdminEnvironmentPage() {
                                 </span>
                               </div>
 
-                              <div className="relative">
-                                <input
-                                  type={revealedSecrets[sec.key] ? "text" : "password"}
-                                  autoComplete="new-password"
+                              {sec.inputType === "textarea" ? (
+                                <textarea
+                                  rows={5}
+                                  autoComplete="off"
+                                  spellCheck={false}
                                   value={secretDrafts[sec.key] || ""}
                                   onChange={(e) =>
                                     setSecretDrafts((prev) => ({
@@ -2480,26 +2481,42 @@ export function AdminEnvironmentPage() {
                                     }))
                                   }
                                   placeholder={sec.placeholder || `Paste ${sec.key}...`}
-                                  className="w-full pl-3.5 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-slate-900"
+                                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-slate-900"
                                 />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setRevealedSecrets((prev) => ({
-                                      ...prev,
-                                      [sec.key]: !prev[sec.key],
-                                    }))
-                                  }
-                                  aria-label={`Toggle ${sec.key} visibility`}
-                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                                >
-                                  {revealedSecrets[sec.key] ? (
-                                    <EyeOff className="w-4 h-4" />
-                                  ) : (
-                                    <Eye className="w-4 h-4" />
-                                  )}
-                                </button>
-                              </div>
+                              ) : (
+                                <div className="relative">
+                                  <input
+                                    type={revealedSecrets[sec.key] ? "text" : "password"}
+                                    autoComplete="new-password"
+                                    value={secretDrafts[sec.key] || ""}
+                                    onChange={(e) =>
+                                      setSecretDrafts((prev) => ({
+                                        ...prev,
+                                        [sec.key]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={sec.placeholder || `Paste ${sec.key}...`}
+                                    className="w-full pl-3.5 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-slate-900"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedSecrets((prev) => ({
+                                        ...prev,
+                                        [sec.key]: !prev[sec.key],
+                                      }))
+                                    }
+                                    aria-label={`Toggle ${sec.key} visibility`}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                  >
+                                    {revealedSecrets[sec.key] ? (
+                                      <EyeOff className="w-4 h-4" />
+                                    ) : (
+                                      <Eye className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                </div>
+                              )}
                               <p className="text-[11px] text-slate-500">{sec.hint}</p>
                             </div>
                           ))}

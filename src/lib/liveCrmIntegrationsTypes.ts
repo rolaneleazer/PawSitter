@@ -84,8 +84,10 @@ export interface CentralizedIntegrationSettings {
   };
   googleAnalytics: {
     enabled: boolean;
+    propertyId: string;
     measurementId: string;
     gtmContainerId: string;
+    customEventsEnabled: boolean;
     trackFirstPartyEvents: boolean;
   };
   googleSearchConsole: {
@@ -113,6 +115,7 @@ export interface PublicIntegrationConfig {
     enabled: boolean;
     measurementId: string;
     gtmContainerId: string;
+    customEventsEnabled: boolean;
     trackFirstPartyEvents: boolean;
   };
   googleSearchConsole: {
@@ -179,8 +182,10 @@ export const DEFAULT_CENTRALIZED_INTEGRATION_SETTINGS: CentralizedIntegrationSet
   },
   googleAnalytics: {
     enabled: true,
+    propertyId: "",
     measurementId: "",
     gtmContainerId: "",
+    customEventsEnabled: true,
     trackFirstPartyEvents: true,
   },
   googleSearchConsole: {
@@ -238,8 +243,16 @@ export function mergeIntegrationSettings(
     },
     googleAnalytics: {
       enabled: typeof raw.googleAnalytics?.enabled === "boolean" ? raw.googleAnalytics.enabled : def.googleAnalytics.enabled,
+      propertyId:
+        typeof raw.googleAnalytics?.propertyId === "string"
+          ? raw.googleAnalytics.propertyId.replace(/[^\d]/g, "").slice(0, 20)
+          : "",
       measurementId: typeof raw.googleAnalytics?.measurementId === "string" ? raw.googleAnalytics.measurementId.trim().slice(0, 40) : "",
       gtmContainerId: typeof raw.googleAnalytics?.gtmContainerId === "string" ? raw.googleAnalytics.gtmContainerId.trim().slice(0, 40) : "",
+      customEventsEnabled:
+        typeof raw.googleAnalytics?.customEventsEnabled === "boolean"
+          ? raw.googleAnalytics.customEventsEnabled
+          : true,
       trackFirstPartyEvents: typeof raw.googleAnalytics?.trackFirstPartyEvents === "boolean" ? raw.googleAnalytics.trackFirstPartyEvents : true,
     },
     googleSearchConsole: {

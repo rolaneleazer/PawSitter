@@ -112,14 +112,15 @@ export async function saveIntegrationSettings(
     );
   }
 
-  // Keep legacy google_analytics_config & search_console_config synced if those tables exist
+  // Keep legacy google_analytics_configs & search_console_config synced if those tables exist
   try {
     await pool.query(
-      "UPDATE google_analytics_config SET measurement_id = $1, gtm_container_id = $2, tracking_enabled = $3, updated_at = NOW() WHERE id = 1",
+      "UPDATE google_analytics_configs SET measurement_id = $1, gtm_container_id = $2, tracking_enabled = $3, custom_events_enabled = $4, updated_at = NOW() WHERE id = 1",
       [
         merged.googleAnalytics.measurementId,
         merged.googleAnalytics.gtmContainerId,
         merged.googleAnalytics.enabled,
+        merged.googleAnalytics.customEventsEnabled,
       ]
     );
   } catch {
@@ -150,6 +151,7 @@ export async function getPublicIntegrationConfig(): Promise<PublicIntegrationCon
       enabled: settings.googleAnalytics.enabled,
       measurementId: settings.googleAnalytics.measurementId,
       gtmContainerId: settings.googleAnalytics.gtmContainerId,
+      customEventsEnabled: settings.googleAnalytics.customEventsEnabled,
       trackFirstPartyEvents: settings.googleAnalytics.trackFirstPartyEvents,
     },
     googleSearchConsole: {
@@ -172,6 +174,13 @@ export function getServerSecretsReadiness() {
       category: "Email Alerts",
       configured: Boolean(getCachedVaultOrEnvSecret("SMTP_PASS")),
       hint: "Save directly in the Encrypted Integrations Vault (Global Lark Mail) or via server env.",
+    },
+    {
+      key: "GA4_SERVICE_ACCOUNT_JSON",
+      label: "Google Analytics 4 Service Account JSON",
+      category: "Analytics",
+      configured: Boolean(getCachedVaultOrEnvSecret("GA4_SERVICE_ACCOUNT_JSON")),
+      hint: "Save directly in the Encrypted Integrations Vault (Google Analytics 4) to pull 100% pure live GA4 Data API reports.",
     },
     {
       key: "GEMINI_API_KEY",
@@ -620,18 +629,23 @@ export async function getUnifiedGoogleHubOverview(params: { days?: number; geo?:
 
   const indexableCorePages = Object.values(siteConfig.pages).filter((p) => !p.noIndex);
 
+  // Pull pure Google Analytics 4 Data API summary for Google Hub sync
+  const { fetchPureGa4HubSummary } = await import("./GoogleAnalyticsDataService.ts");
+  const pureGa4 = await fetchPureGa4HubSummary(days);
+
   return {
     days,
     geo,
     brandName: siteConfig.global.siteName,
     settings,
+    pureGa4,
     analytics: {
       pageViews,
       uniqueSessions,
       crmLeadsCount,
       liveChatsCount,
       socialLinkClicks,
-      ga4Connected: Boolean(settings.googleAnalytics.enabled && settings.googleAnalytics.measurementId),
+      ga4Connected: pureGa4.connected,
       dailyTraffic,
       topPages,
       channelBreakdown,

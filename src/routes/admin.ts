@@ -1541,118 +1541,259 @@ adminRouter.post("/referrals/adjust", requireRole(["ADMIN"]), async (req: AuthRe
 });
 
 // ==========================================
-// GOOGLE ANALYTICS 4 MODULE & TELEMETRY
+// GOOGLE ANALYTICS 4 DATA API & TAGS MODULE (100% PURE GA4)
 // ==========================================
 
-// GET /api/v1/admin/google-analytics
+// GET /api/v1/admin/google-analytics?range=30d
 adminRouter.get("/google-analytics", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
-    const configResult = await pool.query(`SELECT * FROM google_analytics_configs ORDER BY id ASC LIMIT 1`);
-    const config = configResult.rows[0] || {
-      measurement_id: "G-PWSHLD2026",
-      gtm_container_id: "GTM-PWSHLD",
-      tracking_enabled: true,
-      custom_events_enabled: true,
-    };
-
-    // Calculate real dynamic numbers from database
-    const userCountRes = await pool.query(`SELECT COUNT(*) as c FROM users`);
-    const bookingCountRes = await pool.query(`SELECT COUNT(*) as c, COALESCE(SUM(total_amount), 0) as gross FROM bookings`);
-    const sittersRes = await pool.query(`SELECT COUNT(*) as c FROM users WHERE role = 'PET_SITTER'`);
-    const referralsRes = await pool.query(`SELECT COALESCE(SUM(total_clicks), 0) as clicks FROM referrals`);
-
-    const totalUsers = parseInt(userCountRes.rows[0]?.c || "284", 10) + 120;
-    const totalBookings = parseInt(bookingCountRes.rows[0]?.c || "86", 10);
-    const grossCentavos = parseInt(bookingCountRes.rows[0]?.gross || "0", 10);
-    const grossPhp = Math.round(grossCentavos / 100);
-
-    // Live Real-Time Analytics Mock & Telemetry Stream
-    const telemetry = {
-      realtimeActiveUsers: Math.floor(Math.random() * 8) + 14, // 14-22 concurrent visitors
-      metrics: {
-        totalUsers,
-        newUsers: Math.round(totalUsers * 0.42),
-        sessions: Math.round(totalUsers * 2.8),
-        avgSessionDuration: "3m 48s",
-        bounceRate: "31.2%",
-        engagementRate: "68.8%",
-        pageViews: Math.round(totalUsers * 9.4),
-        eventCount: Math.round(totalUsers * 18.2),
-        conversions: totalBookings,
-        ecommerceRevenuePhp: grossPhp,
-      },
-      topPages: [
-        { path: "/sitters", title: "Find Trusted Pet Sitters", views: 4120, percentage: 38 },
-        { path: "/", title: "PawShield Home • Pet Care Platform", views: 2890, percentage: 26 },
-        { path: "/become-sitter", title: "Become a Verified Sitter", views: 1640, percentage: 15 },
-        { path: "/checkout", title: "Safe Escrow Reservation Checkout", views: 1120, percentage: 10 },
-        { path: "/notifications", title: "Role Notification Hub", views: 680, percentage: 6 },
-        { path: "/rates", title: "Sitter Rate Cards & Packages", views: 550, percentage: 5 },
-      ],
-      trafficChannels: [
-        { channel: "Organic Search (Google)", sessions: 2450, share: 44 },
-        { channel: "Direct / App URL", sessions: 1520, share: 27 },
-        { channel: "Referral Links (?ref=...)", sessions: 980, share: 18 },
-        { channel: "Social Media (FB/IG/TikTok)", sessions: 420, share: 8 },
-        { channel: "Email & Notifications", sessions: 180, share: 3 },
-      ],
-      deviceBreakdown: [
-        { device: "Mobile", share: 67, users: Math.round(totalUsers * 0.67) },
-        { device: "Desktop", share: 28, users: Math.round(totalUsers * 0.28) },
-        { device: "Tablet", share: 5, users: Math.round(totalUsers * 0.05) },
-      ],
-      topLocations: [
-        { city: "Quezon City, PH", users: Math.round(totalUsers * 0.32), pct: 32 },
-        { city: "Makati & BGC, PH", users: Math.round(totalUsers * 0.26), pct: 26 },
-        { city: "Manila City, PH", users: Math.round(totalUsers * 0.18), pct: 18 },
-        { city: "Cebu City, PH", users: Math.round(totalUsers * 0.12), pct: 12 },
-        { city: "Davao City, PH", users: Math.round(totalUsers * 0.08), pct: 8 },
-        { city: "International / OFW", users: Math.round(totalUsers * 0.04), pct: 4 },
-      ],
-      recentEvents: [
-        { event: "session_start", timestamp: "12s ago", user: "Mobile (Safari / iOS)", page: "/sitters" },
-        { event: "view_sitter_profile", timestamp: "34s ago", user: "Desktop (Chrome / Mac)", page: "/sitters/3" },
-        { event: "referral_link_click", timestamp: "1m ago", user: "Mobile (Chrome / Android)", page: "/?ref=PAW8832" },
-        { event: "booking_step_initiated", timestamp: "2m ago", user: "Mobile (Safari / iOS)", page: "/checkout" },
-        { event: "notification_opened", timestamp: "3m ago", user: "Mobile (App)", page: "/notifications" },
-        { event: "escrow_payment_authorized", timestamp: "5m ago", user: "Desktop (Chrome / Windows)", page: "/checkout/success" },
-      ]
-    };
-
-    res.json({
-      config,
-      telemetry,
-    });
+    const range = typeof req.query.range === "string" ? req.query.range : "30d";
+    const { fetchPureGa4Dashboard } = await import("../services/GoogleAnalyticsDataService.ts");
+    const dashboard = await fetchPureGa4Dashboard(range);
+    res.json(dashboard);
   } catch (error: any) {
-    res.status(500).json({ error: "Failed to fetch google analytics data", cause: error.message });
+    res.status(500).json({
+      error: "Failed to fetch live Google Analytics 4 data",
+      cause: error?.message || String(error),
+    });
   }
 });
 
-// PUT /api/v1/admin/google-analytics
+// PUT /api/v1/admin/google-analytics (Updates Property ID, Measurement ID, GTM Container ID, and Tag Toggles)
 adminRouter.put("/google-analytics", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
-    const { measurement_id, gtm_container_id, tracking_enabled, custom_events_enabled } = req.body;
+    const actor = req.user?.email || req.user?.uid || "admin";
+    const { loadIntegrationSettings, saveIntegrationSettings } = await import(
+      "../services/CentralizedIntegrationsService.ts"
+    );
+    const {
+      normalizeGa4PropertyId,
+      isValidGa4PropertyId,
+      isValidGa4MeasurementId,
+      isValidGtmContainerId,
+      fetchPureGa4Dashboard,
+    } = await import("../services/GoogleAnalyticsDataService.ts");
 
-    const result = await pool.query(
-      `UPDATE google_analytics_configs
-       SET measurement_id = COALESCE($1, measurement_id),
-           gtm_container_id = COALESCE($2, gtm_container_id),
-           tracking_enabled = COALESCE($3, tracking_enabled),
-           custom_events_enabled = COALESCE($4, custom_events_enabled),
-           updated_at = NOW()
-       WHERE id = 1
-       RETURNING *`,
-      [
-        measurement_id || null,
-        gtm_container_id || null,
-        tracking_enabled !== undefined ? Boolean(tracking_enabled) : null,
-        custom_events_enabled !== undefined ? Boolean(custom_events_enabled) : null,
-      ]
+    const current = await loadIntegrationSettings();
+    const rawPropertyId =
+      req.body.propertyId !== undefined
+        ? String(req.body.propertyId)
+        : req.body.property_id !== undefined
+        ? String(req.body.property_id)
+        : current.googleAnalytics.propertyId;
+    const propertyId = normalizeGa4PropertyId(rawPropertyId);
+    if (propertyId && !isValidGa4PropertyId(propertyId)) {
+      return res.status(400).json({
+        error: "GA4 Property ID must be a 6–15 digit numeric ID (found in GA4 Admin → Property Details).",
+      });
+    }
+
+    const measurementId = String(
+      req.body.measurementId ?? req.body.measurement_id ?? current.googleAnalytics.measurementId
+    ).trim();
+    if (measurementId && !isValidGa4MeasurementId(measurementId)) {
+      return res.status(400).json({
+        error: "GA4 Measurement ID must match format G-XXXXXXXXXX.",
+      });
+    }
+
+    const gtmContainerId = String(
+      req.body.gtmContainerId ?? req.body.gtm_container_id ?? current.googleAnalytics.gtmContainerId
+    ).trim();
+    if (gtmContainerId && !isValidGtmContainerId(gtmContainerId)) {
+      return res.status(400).json({
+        error: "Google Tag Manager Container ID must match format GTM-XXXXXXX.",
+      });
+    }
+
+    const enabled =
+      typeof req.body.enabled === "boolean"
+        ? req.body.enabled
+        : typeof req.body.tracking_enabled === "boolean"
+        ? req.body.tracking_enabled
+        : current.googleAnalytics.enabled;
+
+    const customEventsEnabled =
+      typeof req.body.customEventsEnabled === "boolean"
+        ? req.body.customEventsEnabled
+        : typeof req.body.custom_events_enabled === "boolean"
+        ? req.body.custom_events_enabled
+        : current.googleAnalytics.customEventsEnabled;
+
+    await saveIntegrationSettings(
+      {
+        ...current,
+        googleAnalytics: {
+          ...current.googleAnalytics,
+          enabled,
+          propertyId,
+          measurementId,
+          gtmContainerId,
+          customEventsEnabled,
+        },
+      },
+      actor
     );
 
-    res.json({ success: true, config: result.rows[0] });
+    const range = typeof req.body.range === "string" ? req.body.range : "30d";
+    const dashboard = await fetchPureGa4Dashboard(range);
+    res.json({ success: true, dashboard });
   } catch (error: any) {
-    res.status(500).json({ error: "Failed to update google analytics config", cause: error.message });
+    res.status(400).json({ error: error?.message || "Failed to update Google Analytics configuration" });
+  }
+});
+
+// POST /api/v1/admin/google-analytics/connect
+// Encrypts Service Account JSON into Integrations Vault, updates Property/Tag IDs, and verifies live GA4 API
+adminRouter.post("/google-analytics/connect", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const actor = req.user?.email || req.user?.uid || "admin";
+    const { loadIntegrationSettings, saveIntegrationSettings } = await import(
+      "../services/CentralizedIntegrationsService.ts"
+    );
+    const { saveVaultSecret, recordServiceVaultVerification } = await import(
+      "../services/EncryptedVaultService.ts"
+    );
+    const {
+      clearGa4TokenCache,
+      fetchPureGa4Dashboard,
+      isValidGa4MeasurementId,
+      isValidGa4PropertyId,
+      isValidGtmContainerId,
+      normalizeGa4PropertyId,
+      parseAndValidateGa4ServiceAccount,
+      testGa4DataApiConnection,
+    } = await import("../services/GoogleAnalyticsDataService.ts");
+
+    const current = await loadIntegrationSettings();
+    const propertyId = normalizeGa4PropertyId(
+      req.body.propertyId !== undefined ? String(req.body.propertyId) : current.googleAnalytics.propertyId
+    );
+    if (!isValidGa4PropertyId(propertyId)) {
+      return res.status(400).json({
+        error: "Please enter a valid 6–15 digit numeric GA4 Property ID (from GA4 Admin → Property Details).",
+      });
+    }
+
+    const measurementId = String(
+      req.body.measurementId !== undefined ? req.body.measurementId : current.googleAnalytics.measurementId
+    ).trim();
+    if (measurementId && !isValidGa4MeasurementId(measurementId)) {
+      return res.status(400).json({ error: "GA4 Measurement ID must match format G-XXXXXXXXXX." });
+    }
+
+    const gtmContainerId = String(
+      req.body.gtmContainerId !== undefined ? req.body.gtmContainerId : current.googleAnalytics.gtmContainerId
+    ).trim();
+    if (gtmContainerId && !isValidGtmContainerId(gtmContainerId)) {
+      return res.status(400).json({ error: "GTM Container ID must match format GTM-XXXXXXX." });
+    }
+
+    const rawJson = typeof req.body.serviceAccountJson === "string" ? req.body.serviceAccountJson.trim() : "";
+    if (rawJson) {
+      // Strictly validate JSON schema, PEM private_key, and official Google token_uri allow-list
+      parseAndValidateGa4ServiceAccount(rawJson);
+      await saveVaultSecret({
+        secretKey: "GA4_SERVICE_ACCOUNT_JSON",
+        serviceId: "google-analytics",
+        label: "GA4 Service Account JSON Key",
+        plaintextValue: rawJson,
+        actor,
+      });
+      clearGa4TokenCache();
+    }
+
+    await saveIntegrationSettings(
+      {
+        ...current,
+        googleAnalytics: {
+          ...current.googleAnalytics,
+          enabled: typeof req.body.enabled === "boolean" ? req.body.enabled : current.googleAnalytics.enabled,
+          propertyId,
+          measurementId,
+          gtmContainerId,
+          customEventsEnabled:
+            typeof req.body.customEventsEnabled === "boolean"
+              ? req.body.customEventsEnabled
+              : current.googleAnalytics.customEventsEnabled,
+        },
+      },
+      actor
+    );
+
+    const probe = await testGa4DataApiConnection();
+    await recordServiceVaultVerification("google-analytics", {
+      status: probe.connected ? "connected" : "disconnected",
+      message: probe.message,
+      latencyMs: probe.latencyMs,
+    }).catch(() => {});
+
+    const range = typeof req.body.range === "string" ? req.body.range : "30d";
+    const dashboard = await fetchPureGa4Dashboard(range);
+
+    res.status(probe.connected ? 200 : 400).json({
+      success: probe.connected,
+      probe,
+      dashboard,
+      error: probe.connected ? undefined : probe.error || probe.message,
+    });
+  } catch (error: any) {
+    res.status(400).json({
+      success: false,
+      error: error?.message || "Failed to connect Google Analytics 4 Service Account.",
+    });
+  }
+});
+
+// POST /api/v1/admin/google-analytics/disconnect
+adminRouter.post("/google-analytics/disconnect", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const actor = req.user?.email || req.user?.uid || "admin";
+    const { disconnectServiceVaultSecrets } = await import("../services/EncryptedVaultService.ts");
+    const { clearGa4TokenCache, fetchPureGa4Dashboard } = await import(
+      "../services/GoogleAnalyticsDataService.ts"
+    );
+
+    const { removedKeys } = await disconnectServiceVaultSecrets("google-analytics", actor);
+    clearGa4TokenCache();
+    const dashboard = await fetchPureGa4Dashboard("30d");
+
+    res.json({ success: true, removedKeys, dashboard });
+  } catch (error: any) {
+    res.status(500).json({ error: error?.message || "Failed to disconnect Google Analytics 4 Vault credentials." });
+  }
+});
+
+// POST /api/v1/admin/google-analytics/test
+adminRouter.post("/google-analytics/test", requireRole(["ADMIN"]), async (_req: AuthRequest, res: Response) => {
+  try {
+    const { testGa4DataApiConnection } = await import("../services/GoogleAnalyticsDataService.ts");
+    const { recordServiceVaultVerification } = await import("../services/EncryptedVaultService.ts");
+    const probe = await testGa4DataApiConnection();
+    if (probe.credentialSource === "VAULT") {
+      await recordServiceVaultVerification("google-analytics", {
+        status: probe.connected ? "connected" : "disconnected",
+        message: probe.message,
+        latencyMs: probe.latencyMs,
+      }).catch(() => {});
+    }
+    res.status(probe.connected ? 200 : 400).json(probe);
+  } catch (error: any) {
+    res.status(500).json({ connected: false, error: error?.message || "GA4 test failed." });
+  }
+});
+
+// POST /api/v1/admin/google-analytics/tag-diagnostics
+adminRouter.post("/google-analytics/tag-diagnostics", requireRole(["ADMIN"]), async (_req: AuthRequest, res: Response) => {
+  try {
+    const { resolveGa4RuntimeConfig, buildGa4TagDiagnostics } = await import(
+      "../services/GoogleAnalyticsDataService.ts"
+    );
+    const runtime = await resolveGa4RuntimeConfig();
+    const diagnostics = buildGa4TagDiagnostics(runtime.tagConfig, Boolean(runtime.parsedAccount));
+    res.json({ success: true, tagConfig: runtime.tagConfig, tagDiagnostics: diagnostics });
+  } catch (error: any) {
+    res.status(500).json({ error: error?.message || "Failed to run tag diagnostics." });
   }
 });
 

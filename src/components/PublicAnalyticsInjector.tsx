@@ -65,6 +65,48 @@ export function PublicAnalyticsInjector() {
         window.gtag("config", gaId, { send_page_view: false });
       }
     }
+
+    const gtmId = (config.googleAnalytics.gtmContainerId || "").trim();
+    if (config.googleAnalytics.enabled && /^GTM-[A-Z0-9]{4,15}$/i.test(gtmId)) {
+      const existingGtm = document.getElementById("pawshield-gtm-script");
+      if (!existingGtm) {
+        window.dataLayer = window.dataLayer || [];
+        window.dataLayer.push({ "gtm.start": new Date().getTime(), event: "gtm.js" });
+        const gtmScript = document.createElement("script");
+        gtmScript.id = "pawshield-gtm-script";
+        gtmScript.async = true;
+        gtmScript.src = `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(gtmId)}`;
+        document.head.appendChild(gtmScript);
+      }
+    }
+  }, [config]);
+
+  // Forward public outbound link & CTA clicks to GA4 when customEventsEnabled is active
+  useEffect(() => {
+    if (!config || !config.googleAnalytics.enabled || !config.googleAnalytics.customEventsEnabled) {
+      return;
+    }
+    const handleClick = (event: MouseEvent) => {
+      if (window.location.pathname.startsWith("/admin")) return;
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest("a[href]") as HTMLAnchorElement | null;
+      if (anchor && anchor.href) {
+        try {
+          const dest = new URL(anchor.href, window.location.origin);
+          if (dest.origin !== window.location.origin && /^https?:$/i.test(dest.protocol)) {
+            window.gtag?.("event", "outbound_click", {
+              link_url: dest.href.slice(0, 200),
+              link_domain: dest.hostname,
+              page_path: window.location.pathname,
+            });
+          }
+        } catch {
+          // Ignore malformed hrefs
+        }
+      }
+    };
+    document.addEventListener("click", handleClick, { passive: true });
+    return () => document.removeEventListener("click", handleClick);
   }, [config]);
 
   // Track public page views (first-party telemetry + GA4 page_view)
@@ -113,6 +155,7 @@ export function PublicAnalyticsInjector() {
       window.gtag("event", "page_view", {
         page_path: fullPath,
         page_location: window.location.href,
+        page_title: document.title,
       });
     }
   }, [config, location.pathname, location.search]);

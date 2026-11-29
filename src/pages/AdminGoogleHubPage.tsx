@@ -32,11 +32,14 @@ import type {
   GoogleTrendsSnapshot,
 } from "../lib/liveCrmIntegrationsTypes";
 
+import type { PureGa4HubSummary } from "../lib/googleAnalyticsTypes";
+
 interface GoogleHubOverview {
   days: number;
   geo: string;
   brandName: string;
   settings: CentralizedIntegrationSettings;
+  pureGa4?: PureGa4HubSummary;
   analytics: {
     pageViews: number;
     uniqueSessions: number;
@@ -243,178 +246,256 @@ export function AdminGoogleHubPage() {
           Unable to load dashboard data. Please refresh.
         </div>
       ) : activeTab === "analytics" ? (
-        /* ================= TAB 1: GOOGLE ANALYTICS ================= */
+        /* ================= TAB 1: PURE GOOGLE ANALYTICS 4 (SYNCED) ================= */
         <div className="space-y-5">
           {/* Status Strip */}
           <div className="bg-white border border-slate-200 rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
-              {overview.analytics.ga4Connected ? (
+              {overview.pureGa4?.connected ? (
                 <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
                   <CheckCircle2 className="w-4 h-4" />
-                  GA4 Active ({overview.settings.googleAnalytics.measurementId})
+                  Connected to Pure GA4 Property #{overview.pureGa4.propertyId} (
+                  {overview.pureGa4.credentialSource === "VAULT" ? "Vault" : "Server Env"})
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700">
                   <AlertCircle className="w-4 h-4" />
-                  GA4 Measurement ID not set yet — first-party tracking is active
+                  Google Analytics 4 Data API not connected yet
                 </span>
               )}
-              <span className="text-slate-300">·</span>
-              <span>
-                First-party events:{" "}
-                <strong className="text-slate-800">
-                  {overview.settings.googleAnalytics.trackFirstPartyEvents ? "Recording" : "Paused"}
-                </strong>
-              </span>
+              {overview.pureGa4?.measurementId && (
+                <>
+                  <span className="text-slate-300">·</span>
+                  <span>
+                    Tag:{" "}
+                    <strong className="font-mono text-slate-800">
+                      {overview.pureGa4.measurementId}
+                    </strong>
+                  </span>
+                </>
+              )}
+              {overview.pureGa4?.topCountry && (
+                <>
+                  <span className="text-slate-300">·</span>
+                  <span>
+                    Top Country:{" "}
+                    <strong className="text-slate-800">{overview.pureGa4.topCountry}</strong>
+                  </span>
+                </>
+              )}
             </div>
             <Link
-              to="/admin/integrations-setup"
-              className="text-xs font-semibold text-teal-700 hover:underline whitespace-nowrap"
+              to="/admin/google-analytics"
+              className="text-xs font-semibold text-teal-700 hover:underline whitespace-nowrap inline-flex items-center gap-1"
             >
-              Configure GA4 &amp; GTM IDs
+              <span>Open Full GA4, Demographics &amp; Tags Dashboard</span>
+              <ExternalLink className="w-3.5 h-3.5" />
             </Link>
           </div>
 
-          {/* KPI Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Pageviews ({overview.days}d)
+          {!overview.pureGa4?.connected ? (
+            /* Strict GA-Only Disconnected State */
+            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
+              <p className="text-sm font-bold text-slate-900">
+                Pure Google Analytics 4 Data API Not Connected
               </p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                {overview.analytics.pageViews.toLocaleString()}
+              <p className="text-xs text-slate-500 max-w-xl mx-auto leading-relaxed">
+                {overview.pureGa4?.errorMessage ||
+                  "To guarantee 100% pure Google Analytics numbers (visitors, demographics, country, gender, interests, traffic sources, mobile vs web, pages, clicks & tags), connect your GA4 Property ID and Service Account JSON inside the Encrypted Vault."}
               </p>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Unique Sessions
-              </p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-teal-700 mt-1">
-                {overview.analytics.uniqueSessions.toLocaleString()}
-              </p>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Live Chat Leads
-              </p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                {overview.analytics.liveChatsCount.toLocaleString()}
-              </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                {overview.analytics.crmLeadsCount.toLocaleString()} total CRM contacts
-              </p>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Tracked Social Clicks
-              </p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                {overview.analytics.socialLinkClicks.toLocaleString()}
-              </p>
-            </div>
-          </div>
-
-          {/* Traffic Area Chart */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5">
-            <div className="mb-4">
-              <h2 className="text-sm font-bold text-slate-900">
-                Daily Pageviews &amp; Unique Sessions
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Recorded automatically across all public pages (excluding /admin routes).
-              </p>
-            </div>
-
-            {overview.analytics.dailyTraffic.length === 0 ? (
-              <div className="h-64 flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
-                No public pageviews recorded in this date window yet. Browse the public storefront to
-                populate live telemetry.
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+                <Link
+                  to="/admin/google-analytics"
+                  className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold whitespace-nowrap"
+                >
+                  Connect GA4 Service Account
+                </Link>
+                <Link
+                  to="/admin/environment?service=google-analytics"
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold whitespace-nowrap"
+                >
+                  Open Integrations Vault
+                </Link>
               </div>
-            ) : (
-              <div className="h-72 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={overview.analytics.dailyTraffic}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#64748b" }} />
-                    <YAxis tick={{ fontSize: 11, fill: "#64748b" }} allowDecimals={false} />
-                    <Tooltip />
-                    <Legend />
-                    <Area
-                      type="monotone"
-                      dataKey="pageViews"
-                      name="Pageviews"
-                      stroke="#0f766e"
-                      fill="#ccfbf1"
-                      strokeWidth={2}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="sessions"
-                      name="Unique Sessions"
-                      stroke="#0f172a"
-                      fill="#e2e8f0"
-                      strokeWidth={2}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </div>
-
-          {/* Top Pages + Acquisition Channels */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div className="bg-white border border-slate-200 rounded-2xl p-5">
-              <h3 className="text-sm font-bold text-slate-900 mb-3">Top Public Pages</h3>
-              {overview.analytics.topPages.length === 0 ? (
-                <p className="text-xs text-slate-400 py-6">No pageview paths recorded yet.</p>
-              ) : (
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-[11px] text-slate-500">
-                      <th className="py-2 font-semibold">Route</th>
-                      <th className="py-2 font-semibold text-right">Views</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {overview.analytics.topPages.map((p) => (
-                      <tr key={p.path}>
-                        <td className="py-2.5 font-mono text-slate-800">{p.path}</td>
-                        <td className="py-2.5 text-right font-mono tabular-nums font-semibold text-slate-900">
-                          {p.views}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
             </div>
-
-            <div className="bg-white border border-slate-200 rounded-2xl p-5">
-              <h3 className="text-sm font-bold text-slate-900 mb-3">
-                Traffic Sources &amp; UTM Channels
-              </h3>
-              {overview.analytics.channelBreakdown.length === 0 ? (
-                <p className="text-xs text-slate-400 py-6">No referral channels recorded yet.</p>
-              ) : (
-                <div className="h-56 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={overview.analytics.channelBreakdown} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-                      <YAxis
-                        type="category"
-                        dataKey="channel"
-                        width={110}
-                        tick={{ fontSize: 11, fill: "#334155" }}
-                      />
-                      <Tooltip />
-                      <Bar dataKey="visits" name="Visits" fill="#0f766e" radius={[0, 6, 6, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+          ) : (
+            <>
+              {/* Pure GA4 KPI Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                <div className="bg-slate-900 text-white rounded-2xl p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Realtime (30m)
+                  </p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
+                    {overview.pureGa4.realtimeActiveUsers.toLocaleString()}
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">Active right now</p>
                 </div>
-              )}
-            </div>
-          </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Active Visitors ({overview.days}d)
+                  </p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                    {overview.pureGa4.activeUsers.toLocaleString()}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                    {overview.pureGa4.newUsers.toLocaleString()} new
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Sessions
+                  </p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-teal-700 mt-1">
+                    {overview.pureGa4.sessions.toLocaleString()}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                    {overview.pureGa4.engagementRatePct}% engagement
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    GA4 Page Views
+                  </p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                    {overview.pureGa4.screenPageViews.toLocaleString()}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                    {overview.pureGa4.keyEvents.toLocaleString()} key events
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Mobile Share
+                  </p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                    {overview.pureGa4.mobileSharePct}%
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {overview.pureGa4.topCountry || "All regions"}
+                  </p>
+                </div>
+              </div>
+
+              {/* Pure GA4 Traffic Area Chart */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      GA4 Daily Page Views, Sessions &amp; Visitors
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Live series from Google Analytics 4 Property #{overview.pureGa4.propertyId}.
+                    </p>
+                  </div>
+                </div>
+
+                {overview.pureGa4.dailyTraffic.length === 0 ? (
+                  <div className="h-64 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+                    Google Analytics 4 returned 0 daily traffic rows for this date window.
+                  </div>
+                ) : (
+                  <div className="h-72 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={overview.pureGa4.dailyTraffic}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#64748b" }} />
+                        <YAxis tick={{ fontSize: 11, fill: "#64748b" }} allowDecimals={false} />
+                        <Tooltip />
+                        <Legend />
+                        <Area
+                          type="monotone"
+                          dataKey="pageViews"
+                          name="Page Views"
+                          stroke="#0f766e"
+                          fill="#ccfbf1"
+                          strokeWidth={2}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="sessions"
+                          name="Sessions"
+                          stroke="#0f172a"
+                          fill="#e2e8f0"
+                          strokeWidth={2}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+
+              {/* Pure GA4 Top Pages + Acquisition Channels */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                  <h3 className="text-sm font-bold text-slate-900 mb-3">Top GA4 Pages</h3>
+                  {overview.pureGa4.topPages.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-6">
+                      No GA4 page rows returned for this date range.
+                    </p>
+                  ) : (
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+                          <th className="py-2 font-semibold">Route</th>
+                          <th className="py-2 font-semibold text-right">Avg Time</th>
+                          <th className="py-2 font-semibold text-right">Views</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {overview.pureGa4.topPages.map((p) => (
+                          <tr key={p.path}>
+                            <td className="py-2.5 font-mono text-slate-800 truncate max-w-xs">
+                              {p.path}
+                            </td>
+                            <td className="py-2.5 text-right font-mono tabular-nums text-slate-600">
+                              {p.avgTimeSec}s
+                            </td>
+                            <td className="py-2.5 text-right font-mono tabular-nums font-semibold text-slate-900">
+                              {p.views.toLocaleString()}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                  <h3 className="text-sm font-bold text-slate-900 mb-3">
+                    GA4 Traffic Channels
+                  </h3>
+                  {overview.pureGa4.channelBreakdown.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-6">
+                      No GA4 acquisition channels returned yet.
+                    </p>
+                  ) : (
+                    <div className="h-56 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={overview.pureGa4.channelBreakdown} layout="vertical">
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                          <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                          <YAxis
+                            type="category"
+                            dataKey="channel"
+                            width={120}
+                            tick={{ fontSize: 11, fill: "#334155" }}
+                          />
+                          <Tooltip />
+                          <Bar
+                            dataKey="sessions"
+                            name="Sessions"
+                            fill="#0f766e"
+                            radius={[0, 6, 6, 0]}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       ) : activeTab === "search-console" ? (
         /* ================= TAB 2: GOOGLE SEARCH CONSOLE ================= */
