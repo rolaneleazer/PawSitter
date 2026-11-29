@@ -39,6 +39,8 @@ import {
 } from "recharts";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../components/ToastContext";
+import { useGoogleConnect } from "../lib/GoogleConnectContext";
+import { GoogleSignInConnectPanel } from "../components/GoogleSignInConnectPanel";
 import type {
   Ga4DateRangeKey,
   Ga4TagConfig,
@@ -88,6 +90,12 @@ function formatTimestamp(iso: string | null | undefined): string {
 export function AdminGoogleAnalyticsPage() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const {
+    isConnected: googleSignedIn,
+    selectionVersion,
+    getGoogleHeaders,
+    markTokenExpired,
+  } = useGoogleConnect();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [range, setRange] = useState<Ga4DateRangeKey>("30d");
@@ -95,6 +103,7 @@ export function AdminGoogleAnalyticsPage() {
   const [dashboard, setDashboard] = useState<PureGa4DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [showVaultFallback, setShowVaultFallback] = useState(false);
 
   // Tag settings form state
   const [tagForm, setTagForm] = useState<Ga4TagConfig>({
@@ -120,8 +129,11 @@ export function AdminGoogleAnalyticsPage() {
 
   const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
     const token = (await user?.getIdToken()) || localStorage.getItem("pawshield_token") || "";
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  }, [user]);
+    return {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...getGoogleHeaders(),
+    };
+  }, [user, getGoogleHeaders]);
 
   const syncFormFromDashboard = useCallback((data: PureGa4DashboardResponse) => {
     setTagForm(data.tagConfig);
@@ -152,8 +164,12 @@ export function AdminGoogleAnalyticsPage() {
           });
           return;
         }
-        setDashboard(data as PureGa4DashboardResponse);
-        syncFormFromDashboard(data as PureGa4DashboardResponse);
+        const typed = data as PureGa4DashboardResponse;
+        if (typed.connection?.tokenExpired || typed.connection?.errorCode === "TOKEN_EXPIRED") {
+          markTokenExpired(typed.connection.errorMessage || undefined);
+        }
+        setDashboard(typed);
+        syncFormFromDashboard(typed);
       } catch (err: any) {
         toast({
           title: "Network Error",
@@ -165,13 +181,13 @@ export function AdminGoogleAnalyticsPage() {
         setRefreshing(false);
       }
     },
-    [getAuthHeaders, range, syncFormFromDashboard, toast]
+    [getAuthHeaders, markTokenExpired, range, syncFormFromDashboard, toast]
   );
 
   useEffect(() => {
     fetchDashboard(range, Boolean(dashboard));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range, user]);
+  }, [range, user, googleSignedIn, selectionVersion]);
 
   // Preview parsed client_email & project_id locally when pasting/uploading JSON
   const parsedDraftPreview = useMemo(() => {
@@ -434,7 +450,11 @@ export function AdminGoogleAnalyticsPage() {
                 <span>
                   {isConnected
                     ? `Connected · Property #${conn.propertyId} (${
-                        conn.credentialSource === "VAULT" ? "Encrypted Vault" : "Server Env"
+                        conn.credentialSource === "GOOGLE_OAUTH"
+                          ? "Google Sign-In"
+                          : conn.credentialSource === "VAULT"
+                          ? "Encrypted Vault"
+                          : "Server Env"
                       })`
                     : conn.configured
                     ? "GA4 Connection Issue"
@@ -445,10 +465,12 @@ export function AdminGoogleAnalyticsPage() {
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
             <span>100% pure live data from the official Google Analytics 4 Data API</span>
-            {conn?.serviceAccountEmail && (
+            {(conn?.googleAccountEmail || conn?.serviceAccountEmail) && (
               <>
                 <span className="text-slate-300">·</span>
-                <span className="font-mono text-slate-700">{conn.serviceAccountEmail}</span>
+                <span className="font-mono text-slate-700">
+                  {conn.googleAccountEmail || conn.serviceAccountEmail}
+                </span>
               </>
             )}
             {conn?.fetchedAt && isConnected && (
@@ -519,6 +541,15 @@ export function AdminGoogleAnalyticsPage() {
         })}
       </div>
 
+      {/* Compact Google Sign-In Session Bar when connected or on Tags & Setup tab */}
+      {(googleSignedIn || activeTab === "tags-setup") && (
+        <GoogleSignInConnectPanel
+          mode="compact"
+          focusService="ga4"
+          onSelectionsSaved={() => fetchDashboard(range, true)}
+        />
+      )}
+
       {/* Loading Skeleton */}
       {loading && !dashboard ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 text-center text-xs text-slate-500">
@@ -530,20 +561,63 @@ export function AdminGoogleAnalyticsPage() {
         </div>
       ) : !isConnected && activeTab !== "tags-setup" ? (
         /* =====================================================================
-           STRICT GA-ONLY DISCONNECTED EMPTY STATE + INLINE ENCRYPTED VAULT SETUP
+           STRICT GA-ONLY DISCONNECTED STATE: PRIMARY SIGN IN WITH GOOGLE + OPTIONAL VAULT
            ===================================================================== */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="space-y-5">
+          <GoogleSignInConnectPanel
+            mode="full"
+            focusService="ga4"
+            title="No Manual API Keys Required — Sign in with Google"
+            subtitle="Sign in once with the Google account that owns your Google Analytics 4 property. We automatically discover your GA4 properties, Web Stream Measurement ID (G-...), Search Console sites, and GTM containers so you can pick from a dropdown and pull 100% pure live GA4 metrics."
+            onSelectionsSaved={() => fetchDashboard(range, true)}
+          />
+
+          {conn?.errorMessage && (
+            <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-2">
+              <div className="font-semibold flex items-center gap-1.5">
+                <XCircle className="w-4 h-4 shrink-0" />
+                <span>Google Analytics 4 API Returned an Error</span>
+              </div>
+              <p className="leading-relaxed">{conn.errorMessage}</p>
+            </div>
+          )}
+
+          {/* Optional Secondary Toggle: Server-Side Service Account JSON (Encrypted Vault) */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowVaultFallback((v) => !v)}
+              className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <KeyRound className="w-4 h-4 text-slate-500 shrink-0" />
+                <div>
+                  <span className="text-xs font-bold text-slate-900">
+                    Optional: Use Server Service Account JSON (Encrypted Vault) instead
+                  </span>
+                  <p className="text-[11px] text-slate-500">
+                    Best if you want background 24/7 server-side GA4 access without signing in per browser session.
+                  </p>
+                </div>
+              </div>
+              <span className="text-xs font-semibold text-teal-700 whitespace-nowrap shrink-0">
+                {showVaultFallback ? "Hide Vault Setup" : "Configure Service Account"}
+              </span>
+            </button>
+
+            {showVaultFallback && (
+              <div className="p-5 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left: Setup Guide & Live Error Details */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+          <div className="lg:col-span-5 bg-slate-50/50 border border-slate-200 rounded-xl p-5 space-y-5">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-slate-900">
                 <ShieldCheck className="w-4 h-4 text-teal-700" />
-                <h2 className="text-base font-bold">Connect Pure Google Analytics 4 Data</h2>
+                <h2 className="text-sm font-bold">Server Service Account Setup (Optional)</h2>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
                 This dashboard displays <strong>100% pure live data from Google Analytics 4</strong>{" "}
-                only—zero mock estimates or blended local database counters. Connect your Google
-                Cloud Service Account JSON once in the Encrypted Vault to stream live GA4 reports.
+                only—zero mock estimates or blended local database counters. You can optionally
+                encrypt a Google Cloud Service Account JSON key in the Vault as a fallback.
               </p>
             </div>
 
@@ -828,6 +902,9 @@ export function AdminGoogleAnalyticsPage() {
                 </div>
               </div>
             </form>
+          </div>
+              </div>
+            )}
           </div>
         </div>
       ) : (

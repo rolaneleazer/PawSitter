@@ -492,7 +492,12 @@ Return relative interest scores (0-100 scale, like Google Trends index) for the 
   return snapshot;
 }
 
-export async function getUnifiedGoogleHubOverview(params: { days?: number; geo?: string }) {
+export async function getUnifiedGoogleHubOverview(params: {
+  days?: number;
+  geo?: string;
+  oauthAccessToken?: string;
+  googleAccountEmail?: string | null;
+}) {
   const settings = await loadIntegrationSettings();
   const siteConfig = await loadActiveSiteCmsConfig();
   const guides = await loadPublishedGuides(false);
@@ -629,9 +634,21 @@ export async function getUnifiedGoogleHubOverview(params: { days?: number; geo?:
 
   const indexableCorePages = Object.values(siteConfig.pages).filter((p) => !p.noIndex);
 
-  // Pull pure Google Analytics 4 Data API summary for Google Hub sync
-  const { fetchPureGa4HubSummary } = await import("./GoogleAnalyticsDataService.ts");
-  const pureGa4 = await fetchPureGa4HubSummary(days);
+  // Pull pure Google Analytics 4 + live Search Console summaries in parallel
+  const [{ fetchPureGa4HubSummary }, { fetchLiveSearchConsoleData }] = await Promise.all([
+    import("./GoogleAnalyticsDataService.ts"),
+    import("./GoogleAccountConnectorService.ts"),
+  ]);
+  const gscRange = days <= 7 ? "7d" : days <= 30 ? "28d" : "3m";
+  const [pureGa4, liveSearchConsole] = await Promise.all([
+    fetchPureGa4HubSummary(days, params.oauthAccessToken, params.googleAccountEmail),
+    fetchLiveSearchConsoleData({
+      oauthAccessToken: params.oauthAccessToken,
+      googleAccountEmail: params.googleAccountEmail,
+      range: gscRange,
+      searchType: "WEB",
+    }),
+  ]);
 
   return {
     days,
@@ -639,6 +656,7 @@ export async function getUnifiedGoogleHubOverview(params: { days?: number; geo?:
     brandName: siteConfig.global.siteName,
     settings,
     pureGa4,
+    liveSearchConsole,
     analytics: {
       pageViews,
       uniqueSessions,

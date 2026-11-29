@@ -1544,12 +1544,178 @@ adminRouter.post("/referrals/adjust", requireRole(["ADMIN"]), async (req: AuthRe
 // GOOGLE ANALYTICS 4 DATA API & TAGS MODULE (100% PURE GA4)
 // ==========================================
 
+// ==========================================
+// UNIFIED GOOGLE ACCOUNT CONNECT (GA4 + SEARCH CONSOLE + GTM)
+// ==========================================
+
+// POST /api/v1/admin/google-connect/discover
+adminRouter.post("/google-connect/discover", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const { extractGoogleOAuthContext, discoverGoogleResources } = await import(
+      "../services/GoogleAccountConnectorService.ts"
+    );
+    const { loadIntegrationSettings } = await import("../services/CentralizedIntegrationsService.ts");
+    const { oauthAccessToken, googleAccountEmail } = extractGoogleOAuthContext(req);
+
+    if (!oauthAccessToken) {
+      return res.status(400).json({
+        connected: false,
+        tokenExpired: false,
+        error: "Missing Google OAuth access token. Click Sign in with Google first.",
+      });
+    }
+
+    const [discovery, settings] = await Promise.all([
+      discoverGoogleResources(oauthAccessToken, googleAccountEmail),
+      loadIntegrationSettings(),
+    ]);
+
+    if (discovery.tokenExpired) {
+      return res.status(401).json({
+        ...discovery,
+        error: discovery.warnings[0] || "Google OAuth token expired. Please sign in with Google again.",
+      });
+    }
+
+    res.json({
+      discovery,
+      currentSelections: {
+        propertyId: settings.googleAnalytics.propertyId || "",
+        measurementId: settings.googleAnalytics.measurementId || "",
+        gtmContainerId: settings.googleAnalytics.gtmContainerId || "",
+        searchConsolePropertyUrl: settings.googleSearchConsole.propertyUrl || "",
+        enabled: settings.googleAnalytics.enabled,
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({
+      connected: false,
+      error: error?.message || "Failed to discover Google Analytics, Search Console, and Tag Manager resources.",
+    });
+  }
+});
+
+// PUT /api/v1/admin/google-connect/selections
+adminRouter.put("/google-connect/selections", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const actor = req.user?.email || req.user?.uid || "admin";
+    const { loadIntegrationSettings, saveIntegrationSettings } = await import(
+      "../services/CentralizedIntegrationsService.ts"
+    );
+    const {
+      normalizeGa4PropertyId,
+      isValidGa4PropertyId,
+      isValidGa4MeasurementId,
+      isValidGtmContainerId,
+    } = await import("../services/GoogleAnalyticsDataService.ts");
+
+    const current = await loadIntegrationSettings();
+
+    const rawPropertyIdInput =
+      req.body.propertyId !== undefined ? String(req.body.propertyId).trim() : undefined;
+    const propertyId =
+      rawPropertyIdInput !== undefined
+        ? normalizeGa4PropertyId(rawPropertyIdInput)
+        : current.googleAnalytics.propertyId;
+    if (
+      (rawPropertyIdInput !== undefined && rawPropertyIdInput.length > 0 && !isValidGa4PropertyId(propertyId)) ||
+      (propertyId && !isValidGa4PropertyId(propertyId))
+    ) {
+      return res.status(400).json({ error: "GA4 Property ID must be a 6–15 digit numeric ID." });
+    }
+
+    const measurementId =
+      req.body.measurementId !== undefined
+        ? String(req.body.measurementId).trim()
+        : current.googleAnalytics.measurementId;
+    if (measurementId && !isValidGa4MeasurementId(measurementId)) {
+      return res.status(400).json({ error: "GA4 Measurement ID must match format G-XXXXXXXXXX." });
+    }
+
+    const gtmContainerId =
+      req.body.gtmContainerId !== undefined
+        ? String(req.body.gtmContainerId).trim()
+        : current.googleAnalytics.gtmContainerId;
+    if (gtmContainerId && !isValidGtmContainerId(gtmContainerId)) {
+      return res.status(400).json({ error: "GTM Container ID must match format GTM-XXXXXXX." });
+    }
+
+    const searchConsolePropertyUrl =
+      req.body.searchConsolePropertyUrl !== undefined
+        ? String(req.body.searchConsolePropertyUrl).trim().slice(0, 260)
+        : current.googleSearchConsole.propertyUrl;
+
+    const enabled =
+      typeof req.body.enabled === "boolean"
+        ? req.body.enabled
+        : Boolean(measurementId || gtmContainerId || propertyId || current.googleAnalytics.enabled);
+
+    const saved = await saveIntegrationSettings(
+      {
+        ...current,
+        googleAnalytics: {
+          ...current.googleAnalytics,
+          enabled,
+          propertyId,
+          measurementId,
+          gtmContainerId,
+        },
+        googleSearchConsole: {
+          ...current.googleSearchConsole,
+          propertyUrl: searchConsolePropertyUrl,
+        },
+      },
+      actor
+    );
+
+    // Keep legacy google_search_console_configs table synchronized if present
+    if (searchConsolePropertyUrl) {
+      try {
+        const existing = await pool.query(`SELECT id FROM google_search_console_configs ORDER BY id DESC LIMIT 1`);
+        if (existing.rows.length > 0) {
+          await pool.query(
+            `UPDATE google_search_console_configs SET site_url = $1, is_verified = TRUE, updated_at = NOW() WHERE id = $2`,
+            [searchConsolePropertyUrl, existing.rows[0].id]
+          );
+        } else {
+          await pool.query(
+            `INSERT INTO google_search_console_configs (site_url, verification_tag, sitemap_url, target_country, is_verified) VALUES ($1, $2, $3, $4, TRUE)`,
+            [
+              searchConsolePropertyUrl,
+              saved.googleSearchConsole.verificationToken || "",
+              saved.googleSearchConsole.sitemapUrl || "/sitemap.xml",
+              saved.googleSearchConsole.targetCountry || "PH",
+            ]
+          );
+        }
+      } catch {
+        // Optional legacy table sync
+      }
+    }
+
+    res.json({
+      success: true,
+      selections: {
+        propertyId: saved.googleAnalytics.propertyId,
+        measurementId: saved.googleAnalytics.measurementId,
+        gtmContainerId: saved.googleAnalytics.gtmContainerId,
+        searchConsolePropertyUrl: saved.googleSearchConsole.propertyUrl,
+        enabled: saved.googleAnalytics.enabled,
+      },
+    });
+  } catch (error: any) {
+    res.status(400).json({ error: error?.message || "Failed to save Google resource selections." });
+  }
+});
+
 // GET /api/v1/admin/google-analytics?range=30d
 adminRouter.get("/google-analytics", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
     const range = typeof req.query.range === "string" ? req.query.range : "30d";
+    const { extractGoogleOAuthContext } = await import("../services/GoogleAccountConnectorService.ts");
     const { fetchPureGa4Dashboard } = await import("../services/GoogleAnalyticsDataService.ts");
-    const dashboard = await fetchPureGa4Dashboard(range);
+    const { oauthAccessToken, googleAccountEmail } = extractGoogleOAuthContext(req);
+    const dashboard = await fetchPureGa4Dashboard(range, oauthAccessToken, googleAccountEmail);
     res.json(dashboard);
   } catch (error: any) {
     res.status(500).json({
@@ -1636,7 +1802,9 @@ adminRouter.put("/google-analytics", requireRole(["ADMIN"]), async (req: AuthReq
     );
 
     const range = typeof req.body.range === "string" ? req.body.range : "30d";
-    const dashboard = await fetchPureGa4Dashboard(range);
+    const { extractGoogleOAuthContext } = await import("../services/GoogleAccountConnectorService.ts");
+    const { oauthAccessToken, googleAccountEmail } = extractGoogleOAuthContext(req);
+    const dashboard = await fetchPureGa4Dashboard(range, oauthAccessToken, googleAccountEmail);
     res.json({ success: true, dashboard });
   } catch (error: any) {
     res.status(400).json({ error: error?.message || "Failed to update Google Analytics configuration" });
@@ -1765,11 +1933,13 @@ adminRouter.post("/google-analytics/disconnect", requireRole(["ADMIN"]), async (
 });
 
 // POST /api/v1/admin/google-analytics/test
-adminRouter.post("/google-analytics/test", requireRole(["ADMIN"]), async (_req: AuthRequest, res: Response) => {
+adminRouter.post("/google-analytics/test", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
+    const { extractGoogleOAuthContext } = await import("../services/GoogleAccountConnectorService.ts");
     const { testGa4DataApiConnection } = await import("../services/GoogleAnalyticsDataService.ts");
     const { recordServiceVaultVerification } = await import("../services/EncryptedVaultService.ts");
-    const probe = await testGa4DataApiConnection();
+    const { oauthAccessToken, googleAccountEmail } = extractGoogleOAuthContext(req);
+    const probe = await testGa4DataApiConnection(oauthAccessToken, googleAccountEmail);
     if (probe.credentialSource === "VAULT") {
       await recordServiceVaultVerification("google-analytics", {
         status: probe.connected ? "connected" : "disconnected",
@@ -1777,20 +1947,25 @@ adminRouter.post("/google-analytics/test", requireRole(["ADMIN"]), async (_req: 
         latencyMs: probe.latencyMs,
       }).catch(() => {});
     }
-    res.status(probe.connected ? 200 : 400).json(probe);
+    res.status(probe.connected ? 200 : probe.tokenExpired ? 401 : 400).json(probe);
   } catch (error: any) {
     res.status(500).json({ connected: false, error: error?.message || "GA4 test failed." });
   }
 });
 
 // POST /api/v1/admin/google-analytics/tag-diagnostics
-adminRouter.post("/google-analytics/tag-diagnostics", requireRole(["ADMIN"]), async (_req: AuthRequest, res: Response) => {
+adminRouter.post("/google-analytics/tag-diagnostics", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
+    const { extractGoogleOAuthContext } = await import("../services/GoogleAccountConnectorService.ts");
     const { resolveGa4RuntimeConfig, buildGa4TagDiagnostics } = await import(
       "../services/GoogleAnalyticsDataService.ts"
     );
+    const { oauthAccessToken } = extractGoogleOAuthContext(req);
     const runtime = await resolveGa4RuntimeConfig();
-    const diagnostics = buildGa4TagDiagnostics(runtime.tagConfig, Boolean(runtime.parsedAccount));
+    const diagnostics = buildGa4TagDiagnostics(
+      runtime.tagConfig,
+      Boolean(oauthAccessToken || runtime.parsedAccount)
+    );
     res.json({ success: true, tagConfig: runtime.tagConfig, tagDiagnostics: diagnostics });
   } catch (error: any) {
     res.status(500).json({ error: error?.message || "Failed to run tag diagnostics." });
@@ -2897,198 +3072,91 @@ adminRouter.patch("/sitters/:id/rate-override", requireRole(["ADMIN"]), async (r
 // GOOGLE SEARCH CONSOLE API ENDPOINTS
 // ============================================================================
 
-// GET /api/v1/admin/search-console - Comprehensive Google Search Console performance data
+// GET /api/v1/admin/search-console - 100% Pure Live Google Search Console API data
 adminRouter.get("/search-console", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
-    const range = (req.query.range as string) || "28d"; // 7d, 28d, 3m, 12m
-    const searchType = (req.query.type as string) || "WEB"; // WEB, DISCOVER, NEWS
+    const range = (req.query.range as string) || "28d";
+    const searchType = (req.query.type as string) || "WEB";
+    const siteUrlOverride =
+      typeof req.query.siteUrl === "string" && req.query.siteUrl.trim()
+        ? req.query.siteUrl.trim()
+        : undefined;
 
-    // 1. Fetch config or default
-    const configRes = await pool.query(`SELECT * FROM google_search_console_configs ORDER BY id DESC LIMIT 1`);
-    const config = configRes.rows[0] || {
-      site_url: "https://pawshield.ph",
-      verification_tag: "google-site-verification=GSC_PAWSHIELD_AUTH_2026_TOKEN",
-      is_verified: true,
-      sitemap_url: "https://pawshield.ph/sitemap.xml",
-      target_country: "Philippines (PH)",
-      last_synced_at: new Date()
-    };
-
-    // Realistic time series data generation based on date range
-    const days = range === "7d" ? 7 : range === "3m" ? 90 : range === "12m" ? 365 : 28;
-    const timeSeries = [];
-    const now = new Date();
-    
-    let runningClicks = 0;
-    let runningImpressions = 0;
-
-    for (let i = days - 1; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-      const dayLabel = d.toISOString().split("T")[0];
-      // realistic baseline curve with upward growth
-      const baseMult = 1 + ((days - i) / days) * 0.35;
-      const dayImpressions = Math.round((14000 + Math.sin(i * 0.7) * 2500 + (i % 7 === 0 || i % 7 === 6 ? 3200 : 0)) * baseMult);
-      const dayCtr = 0.042 + (Math.sin(i) * 0.006);
-      const dayClicks = Math.round(dayImpressions * dayCtr);
-      const dayPosition = Number((7.2 - ((days - i) / days) * 0.8 + (Math.cos(i) * 0.3)).toFixed(1));
-
-      runningClicks += dayClicks;
-      runningImpressions += dayImpressions;
-
-      timeSeries.push({
-        date: dayLabel,
-        clicks: dayClicks,
-        impressions: dayImpressions,
-        ctr: Number((dayCtr * 100).toFixed(2)),
-        position: dayPosition
-      });
-    }
-
-    const avgCtr = Number(((runningClicks / runningImpressions) * 100).toFixed(2));
-    const avgPosition = Number((timeSeries.reduce((acc, t) => acc + t.position, 0) / timeSeries.length).toFixed(1));
-
-    // High intent search queries driving pet parents to PawShield
-    const topQueries = [
-      { query: "pet sitting manila", clicks: 3840, impressions: 42100, ctr: 9.12, position: 2.1, intent: "Local Commercial" },
-      { query: "dog boarding rates philippines 2026", clicks: 2950, impressions: 38400, ctr: 7.68, position: 1.8, intent: "Transactional" },
-      { query: "trusted dog walker bgc", clicks: 2410, impressions: 26900, ctr: 8.95, position: 2.4, intent: "Local" },
-      { query: "overnight cat sitter quezon city", clicks: 1890, impressions: 24200, ctr: 7.80, position: 3.1, intent: "Local" },
-      { query: "in-home pet sitting vs boarding kennel", clicks: 1650, impressions: 31000, ctr: 5.32, position: 3.8, intent: "Informational / High AIO" },
-      { query: "pawshield pet sitting reviews", clicks: 1420, impressions: 11200, ctr: 12.67, position: 1.1, intent: "Navigational Branded" },
-      { query: "doggy day care makati ayala", clicks: 1210, impressions: 18400, ctr: 6.57, position: 4.2, intent: "Local Commercial" },
-      { query: "philippines pet care escrow guarantee", clicks: 980, impressions: 14500, ctr: 6.75, position: 2.0, intent: "Trust & Safety" },
-      { query: "become a verified pet sitter philippines", clicks: 890, impressions: 16800, ctr: 5.29, position: 2.9, intent: "Supply Acquisition" },
-      { query: "cat boarding drop in visits pasig", clicks: 760, impressions: 13200, ctr: 5.75, position: 4.8, intent: "Local" },
-      { query: "emergency pet transport & vet authorization", clicks: 420, impressions: 9800, ctr: 4.28, position: 5.1, intent: "High Intent" }
-    ];
-
-    // Top indexed URLs
-    const topPages = [
-      { path: "/", title: "PawShield: Verified Pet Sitting, Boarding & Dog Walking", clicks: 5820, impressions: 84200, ctr: 6.91, position: 1.9, indexStatus: "Indexed" },
-      { path: "/search", title: "Find Verified Pet Sitters Near You | PawShield Manila", clicks: 4290, impressions: 68900, ctr: 6.22, position: 2.4, indexStatus: "Indexed" },
-      { path: "/guides", title: "PawShield Veterinary Safety & Pet Care Editorial Hub", clicks: 3140, impressions: 52100, ctr: 6.02, position: 3.1, indexStatus: "Indexed" },
-      { path: "/guides/complete-guide-pet-sitting-and-boarding-safety-rates", title: "In-Home Pet Sitting vs Dog Boarding: Safety, Rates & Vetting (2026)", clicks: 2780, impressions: 46700, ctr: 5.95, position: 2.6, indexStatus: "Indexed" },
-      { path: "/become-a-sitter", title: "Earn with PawShield: Join Manila's Trusted Pet Caregivers", clicks: 1820, impressions: 29400, ctr: 6.19, position: 3.2, indexStatus: "Indexed" },
-      { path: "/guides/how-pawshield-protects-pets-escrow-gps-checks", title: "How PawShield Protects Pets: Financial Escrow & Verified GPS", clicks: 1240, impressions: 22100, ctr: 5.61, position: 3.9, indexStatus: "Indexed" }
-    ];
-
-    // Device split
-    const deviceBreakdown = [
-      { device: "Mobile", clicks: Math.round(runningClicks * 0.794), impressions: Math.round(runningImpressions * 0.78), share: 79.4 },
-      { device: "Desktop", clicks: Math.round(runningClicks * 0.182), impressions: Math.round(runningImpressions * 0.195), share: 18.2 },
-      { device: "Tablet", clicks: Math.round(runningClicks * 0.024), impressions: Math.round(runningImpressions * 0.025), share: 2.4 },
-    ];
-
-    // Geographic distribution
-    const countryBreakdown = [
-      { country: "Philippines", code: "PH", share: 88.5, clicks: Math.round(runningClicks * 0.885) },
-      { country: "United States (OFW & Expats)", code: "US", share: 6.2, clicks: Math.round(runningClicks * 0.062) },
-      { country: "Singapore", code: "SG", share: 3.1, clicks: Math.round(runningClicks * 0.031) },
-      { country: "Canada", code: "CA", share: 1.2, clicks: Math.round(runningClicks * 0.012) },
-      { country: "United Arab Emirates", code: "AE", share: 1.0, clicks: Math.round(runningClicks * 0.010) }
-    ];
-
-    // Indexing Coverage Details
-    const coverageStatus = {
-      indexedValid: 148,
-      notIndexed: 14,
-      totalDiscovered: 162,
-      reasons: [
-        { reason: "Crawled - currently not indexed", count: 6, severity: "neutral" },
-        { reason: "Alternate page with proper canonical tag", count: 3, severity: "info" },
-        { reason: "Page with redirect (301)", count: 3, severity: "info" },
-        { reason: "Excluded by 'noindex' tag (e.g. admin, auth callback)", count: 2, severity: "valid" }
-      ]
-    };
-
-    // Sitemaps status
-    const sitemaps = [
-      { 
-        path: "https://pawshield.ph/sitemap.xml", 
-        type: "Sitemap index", 
-        submitted: "2026-08-01", 
-        lastRead: new Date(now.getTime() - 6 * 60 * 60 * 1000).toISOString(), 
-        status: "Success", 
-        discoveredUrls: 162 
-      },
-      { 
-        path: "https://pawshield.ph/llms.txt", 
-        type: "AI Crawler Index (LLMs.txt)", 
-        submitted: "2026-08-15", 
-        lastRead: new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString(), 
-        status: "Success", 
-        discoveredUrls: 25 
-      }
-    ];
-
-    // Core Web Vitals Status
-    const coreWebVitals = {
-      overallStatus: "GOOD",
-      goodUrlsPct: 98.4,
-      needsImprovementPct: 1.6,
-      poorUrlsPct: 0.0,
-      lcpSeconds: "1.4s (Good)",
-      fidMs: "12ms (Good)",
-      clsScore: "0.01 (Good)"
-    };
-
-    res.json({
-      config,
+    const { extractGoogleOAuthContext, fetchLiveSearchConsoleData } = await import(
+      "../services/GoogleAccountConnectorService.ts"
+    );
+    const { oauthAccessToken, googleAccountEmail } = extractGoogleOAuthContext(req);
+    const data = await fetchLiveSearchConsoleData({
+      oauthAccessToken,
+      googleAccountEmail,
+      siteUrlOverride,
       range,
       searchType,
-      summary: {
-        totalClicks: runningClicks,
-        totalImpressions: runningImpressions,
-        averageCtr: avgCtr,
-        averagePosition: avgPosition,
-        prevComparison: {
-          clicksGrowthPct: +18.4,
-          impressionsGrowthPct: +24.1,
-          ctrDiff: +0.64,
-          positionImprovement: -1.4 // negative number means ranking improved closer to #1
-        }
-      },
-      timeSeries,
-      topQueries,
-      topPages,
-      deviceBreakdown,
-      countryBreakdown,
-      coverageStatus,
-      sitemaps,
-      coreWebVitals
     });
+
+    res.json(data);
   } catch (error: any) {
     console.error("Fetch Search Console data error:", error);
-    res.status(500).json({ error: "Failed to fetch Search Console telemetry", cause: error.message });
+    res.status(500).json({ error: "Failed to fetch live Search Console telemetry", cause: error.message });
   }
 });
 
 // PUT /api/v1/admin/search-console/config - Update verification tag and domain settings
 adminRouter.put("/search-console/config", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
+    const actor = req.user?.email || req.user?.uid || "admin";
     const { site_url, verification_tag, sitemap_url, target_country } = req.body;
+    const { loadIntegrationSettings, saveIntegrationSettings } = await import(
+      "../services/CentralizedIntegrationsService.ts"
+    );
 
-    const existing = await pool.query(`SELECT id FROM google_search_console_configs ORDER BY id DESC LIMIT 1`);
-    if (existing.rows.length > 0) {
-      await pool.query(`
-        UPDATE google_search_console_configs
-        SET 
-          site_url = COALESCE($1, site_url),
-          verification_tag = COALESCE($2, verification_tag),
-          sitemap_url = COALESCE($3, sitemap_url),
-          target_country = COALESCE($4, target_country),
-          is_verified = TRUE,
-          updated_at = NOW()
-        WHERE id = $5
-      `, [site_url, verification_tag, sitemap_url, target_country, existing.rows[0].id]);
-    } else {
-      await pool.query(`
-        INSERT INTO google_search_console_configs (site_url, verification_tag, sitemap_url, target_country, is_verified)
-        VALUES ($1, $2, $3, $4, TRUE)
-      `, [site_url || "https://pawshield.ph", verification_tag, sitemap_url, target_country]);
+    const current = await loadIntegrationSettings();
+    await saveIntegrationSettings(
+      {
+        ...current,
+        googleSearchConsole: {
+          ...current.googleSearchConsole,
+          propertyUrl: site_url !== undefined ? String(site_url).trim() : current.googleSearchConsole.propertyUrl,
+          verificationToken:
+            verification_tag !== undefined
+              ? String(verification_tag).trim()
+              : current.googleSearchConsole.verificationToken,
+          sitemapUrl: sitemap_url !== undefined ? String(sitemap_url).trim() : current.googleSearchConsole.sitemapUrl,
+          targetCountry:
+            target_country !== undefined
+              ? String(target_country).trim()
+              : current.googleSearchConsole.targetCountry,
+        },
+      },
+      actor
+    );
+
+    try {
+      const existing = await pool.query(`SELECT id FROM google_search_console_configs ORDER BY id DESC LIMIT 1`);
+      if (existing.rows.length > 0) {
+        await pool.query(
+          `UPDATE google_search_console_configs
+           SET site_url = COALESCE($1, site_url),
+               verification_tag = COALESCE($2, verification_tag),
+               sitemap_url = COALESCE($3, sitemap_url),
+               target_country = COALESCE($4, target_country),
+               is_verified = TRUE,
+               updated_at = NOW()
+           WHERE id = $5`,
+          [site_url, verification_tag, sitemap_url, target_country, existing.rows[0].id]
+        );
+      } else {
+        await pool.query(
+          `INSERT INTO google_search_console_configs (site_url, verification_tag, sitemap_url, target_country, is_verified)
+           VALUES ($1, $2, $3, $4, TRUE)`,
+          [site_url || "", verification_tag || "", sitemap_url || "/sitemap.xml", target_country || "PH"]
+        );
+      }
+    } catch {
+      // Optional legacy table sync
     }
 
-    res.json({ success: true, message: "Google Search Console configuration successfully saved and verified." });
+    res.json({ success: true, message: "Google Search Console configuration successfully saved." });
   } catch (error: any) {
     console.error("Save Search Console config error:", error);
     res.status(500).json({ error: "Failed to save Search Console config", cause: error.message });

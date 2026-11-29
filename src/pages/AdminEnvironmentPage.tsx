@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { useToast } from "../components/ToastContext";
 import { useAuth } from "../lib/AuthContext";
+import { GoogleSignInConnectPanel } from "../components/GoogleSignInConnectPanel";
 import type {
   EnvironmentHubOverviewResponse,
   EnvironmentServiceCard,
@@ -2292,6 +2293,22 @@ export function AdminEnvironmentPage() {
                   /* STANDARD & VAULT-BACKED SERVICE INSPECTOR               */
                   /* ======================================================= */
                   <div className="divide-y divide-slate-200">
+                    {/* One-Click Sign in with Google (Primary for GA4 & Search Console) */}
+                    {(activeService.id === "google-analytics" ||
+                      activeService.id === "google-search-console") && (
+                      <div className="p-6 bg-slate-50/50">
+                        <GoogleSignInConnectPanel
+                          mode="full"
+                          focusService={
+                            activeService.id === "google-analytics" ? "ga4" : "search-console"
+                          }
+                          title="No Manual API Keys Required — Sign in with Google"
+                          subtitle="Click the button to sign in with your Google account, automatically discover your GA4 properties, verified Search Console sites, and Tag Manager containers, and pull live traffic data immediately. The Encrypted Service Account Vault below remains optional."
+                          onSelectionsSaved={() => fetchOverview(true)}
+                        />
+                      </div>
+                    )}
+
                     {/* Editable Existing Values Form */}
                     {activeService.fields.length > 0 && (
                       <form onSubmit={handleSaveService} className="p-6 space-y-5">

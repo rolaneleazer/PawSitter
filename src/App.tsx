@@ -9,6 +9,7 @@ import { SiteConfigProvider } from "./lib/SiteConfigContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { SeoHeadManager } from "./components/SeoHeadManager";
 import { PublicAnalyticsInjector } from "./components/PublicAnalyticsInjector";
+import { GoogleConnectProvider } from "./lib/GoogleConnectContext";
 
 import { Layout } from "./components/Layout";
 import { AdminLayout } from "./components/AdminLayout";
@@ -79,10 +80,11 @@ export default function App() {
             <SiteConfigProvider>
               <NotificationProvider>
                 <ToastProvider>
-                  <BrowserRouter>
-                    <SeoHeadManager />
-                    <PublicAnalyticsInjector />
-                    <Routes>
+                  <GoogleConnectProvider>
+                    <BrowserRouter>
+                      <SeoHeadManager />
+                      <PublicAnalyticsInjector />
+                      <Routes>
                     <Route path="/" element={<Layout />}>
                       <Route index element={<LandingPage />} />
                       <Route path="search" element={<SearchPage />} />
@@ -277,8 +279,9 @@ export default function App() {
                       <Route path="*" element={<Navigate to="/search" replace />} />
                     </Route>
                   </Routes>
-                </BrowserRouter>
-              </ToastProvider>
+                  </BrowserRouter>
+                  </GoogleConnectProvider>
+                </ToastProvider>
             </NotificationProvider>
             </SiteConfigProvider>
           </HomePageProvider>

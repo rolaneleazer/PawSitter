@@ -271,28 +271,40 @@ interface Ga4ApiReportResponse {
 function formatGoogleGa4ApiError(
   status: number,
   apiError: { code?: number; message?: string; status?: string } | undefined,
-  serviceAccountEmail: string,
+  actorLabel: string,
   propertyId: string
-): Error {
+): Error & { statusCode?: number; tokenExpired?: boolean } {
   const rawMessage = apiError?.message || `GA4 Data API returned HTTP ${status}`;
   const lower = rawMessage.toLowerCase();
 
+  let err: Error & { statusCode?: number; tokenExpired?: boolean };
+
+  if (status === 401 || apiError?.status === "UNAUTHENTICATED") {
+    err = new Error(
+      `Your Google Sign-In session expired or is no longer authorized. Click "Sign in with Google" to reconnect.`
+    );
+    err.statusCode = 401;
+    err.tokenExpired = true;
+    return err;
+  }
+
   if (lower.includes("analyticsdata.googleapis.com") || lower.includes("has not been used in project")) {
-    return new Error(
+    err = new Error(
       `Google Analytics Data API is not enabled in your Google Cloud project yet. Enable "Google Analytics Data API" in Google Cloud Console and retry.`
     );
-  }
-  if (status === 403 || apiError?.status === "PERMISSION_DENIED" || lower.includes("permission")) {
-    return new Error(
-      `Permission denied for GA4 Property ${propertyId}. Add "${serviceAccountEmail}" as a Viewer in Google Analytics Admin → Property Access Management.`
+  } else if (status === 403 || apiError?.status === "PERMISSION_DENIED" || lower.includes("permission")) {
+    err = new Error(
+      `Permission denied for GA4 Property ${propertyId}. Ensure "${actorLabel}" has Viewer access in Google Analytics Admin → Property Access Management.`
     );
-  }
-  if (status === 404 || apiError?.status === "NOT_FOUND") {
-    return new Error(
+  } else if (status === 404 || apiError?.status === "NOT_FOUND") {
+    err = new Error(
       `GA4 Property ID "${propertyId}" was not found. Confirm your numeric Property ID in GA4 Admin → Property Details (not the G- Measurement ID).`
     );
+  } else {
+    err = new Error(`GA4 Data API error (${status}): ${rawMessage}`);
   }
-  return new Error(`GA4 Data API error (${status}): ${rawMessage}`);
+  err.statusCode = status;
+  return err;
 }
 
 async function runGa4Endpoint(
@@ -550,13 +562,18 @@ function toPct(part: number, total: number): number {
 /**
  * Live connection probe for Environment Vault and Google Analytics Test button.
  */
-export async function testGa4DataApiConnection(): Promise<{
+export async function testGa4DataApiConnection(
+  oauthAccessToken?: string,
+  googleAccountEmail?: string | null
+): Promise<{
   connected: boolean;
   configured: boolean;
+  tokenExpired?: boolean;
   credentialSource: Ga4CredentialSource;
   propertyId: string;
   measurementId: string;
   gtmContainerId: string;
+  googleAccountEmail: string | null;
   serviceAccountEmail: string | null;
   projectId: string | null;
   realtimeActiveUsers: number | null;
@@ -567,15 +584,21 @@ export async function testGa4DataApiConnection(): Promise<{
 }> {
   const startedAt = Date.now();
   const runtime = await resolveGa4RuntimeConfig();
+  const useOAuth = Boolean(oauthAccessToken);
+  const credentialSource: Ga4CredentialSource = useOAuth ? "GOOGLE_OAUTH" : runtime.credentialSource;
+  const actorLabel = useOAuth
+    ? googleAccountEmail || "your signed-in Google account"
+    : runtime.parsedAccount?.clientEmail || "service account";
 
-  if (runtime.parseError) {
+  if (!useOAuth && runtime.parseError) {
     return {
       connected: false,
       configured: false,
-      credentialSource: runtime.credentialSource,
+      credentialSource,
       propertyId: runtime.propertyId,
       measurementId: runtime.tagConfig.measurementId,
       gtmContainerId: runtime.tagConfig.gtmContainerId,
+      googleAccountEmail: googleAccountEmail || null,
       serviceAccountEmail: null,
       projectId: null,
       realtimeActiveUsers: null,
@@ -586,18 +609,19 @@ export async function testGa4DataApiConnection(): Promise<{
     };
   }
 
-  if (!runtime.parsedAccount || !isValidGa4PropertyId(runtime.propertyId)) {
+  if ((!useOAuth && !runtime.parsedAccount) || !isValidGa4PropertyId(runtime.propertyId)) {
     const missing: string[] = [];
-    if (!isValidGa4PropertyId(runtime.propertyId)) missing.push("numeric GA4 Property ID");
-    if (!runtime.parsedAccount) missing.push("Google Cloud Service Account JSON");
+    if (!isValidGa4PropertyId(runtime.propertyId)) missing.push("selected GA4 Property");
+    if (!useOAuth && !runtime.parsedAccount) missing.push("Google Sign-In or Service Account JSON");
     const msg = `Not connected to GA4 Data API — missing ${missing.join(" and ")}.`;
     return {
       connected: false,
       configured: false,
-      credentialSource: runtime.credentialSource,
+      credentialSource,
       propertyId: runtime.propertyId,
       measurementId: runtime.tagConfig.measurementId,
       gtmContainerId: runtime.tagConfig.gtmContainerId,
+      googleAccountEmail: googleAccountEmail || null,
       serviceAccountEmail: runtime.parsedAccount?.clientEmail || null,
       projectId: runtime.parsedAccount?.projectId || null,
       realtimeActiveUsers: null,
@@ -608,7 +632,7 @@ export async function testGa4DataApiConnection(): Promise<{
   }
 
   try {
-    const token = await getGa4AccessToken(runtime.parsedAccount);
+    const token = useOAuth ? oauthAccessToken! : await getGa4AccessToken(runtime.parsedAccount!);
     const [summaryRes, realtimeRes] = await Promise.all([
       runGa4Endpoint(
         "runReport",
@@ -618,7 +642,7 @@ export async function testGa4DataApiConnection(): Promise<{
           dateRanges: [{ startDate: "7daysAgo", endDate: "today" }],
           metrics: [{ name: "activeUsers" }, { name: "screenPageViews" }],
         },
-        runtime.parsedAccount.clientEmail
+        actorLabel
       ),
       runGa4Endpoint(
         "runRealtimeReport",
@@ -627,7 +651,7 @@ export async function testGa4DataApiConnection(): Promise<{
         {
           metrics: [{ name: "activeUsers" }],
         },
-        runtime.parsedAccount.clientEmail
+        actorLabel
       ).catch(() => ({ rows: [] } as Ga4ApiReportResponse)),
     ]);
 
@@ -638,28 +662,32 @@ export async function testGa4DataApiConnection(): Promise<{
     return {
       connected: true,
       configured: true,
-      credentialSource: runtime.credentialSource,
+      tokenExpired: false,
+      credentialSource,
       propertyId: runtime.propertyId,
       measurementId: runtime.tagConfig.measurementId,
       gtmContainerId: runtime.tagConfig.gtmContainerId,
-      serviceAccountEmail: runtime.parsedAccount.clientEmail,
-      projectId: runtime.parsedAccount.projectId,
+      googleAccountEmail: useOAuth ? googleAccountEmail || null : null,
+      serviceAccountEmail: useOAuth ? null : runtime.parsedAccount?.clientEmail || null,
+      projectId: useOAuth ? null : runtime.parsedAccount?.projectId || null,
       realtimeActiveUsers,
       activeUsers7d,
       latencyMs,
-      message: `Live GA4 Data API verified for Property #${runtime.propertyId} (${runtime.parsedAccount.clientEmail}) · ${realtimeActiveUsers} active now · ${activeUsers7d.toLocaleString()} users (7d).`,
+      message: `Live GA4 Data API verified for Property #${runtime.propertyId} (${actorLabel}) · ${realtimeActiveUsers} active now · ${activeUsers7d.toLocaleString()} users (7d).`,
     };
   } catch (err: any) {
     const errMsg = err?.message || "Failed to authenticate with Google Analytics 4 Data API.";
     return {
       connected: false,
       configured: true,
-      credentialSource: runtime.credentialSource,
+      tokenExpired: Boolean(err?.tokenExpired || err?.statusCode === 401),
+      credentialSource,
       propertyId: runtime.propertyId,
       measurementId: runtime.tagConfig.measurementId,
       gtmContainerId: runtime.tagConfig.gtmContainerId,
-      serviceAccountEmail: runtime.parsedAccount.clientEmail,
-      projectId: runtime.parsedAccount.projectId,
+      googleAccountEmail: useOAuth ? googleAccountEmail || null : null,
+      serviceAccountEmail: runtime.parsedAccount?.clientEmail || null,
+      projectId: runtime.parsedAccount?.projectId || null,
       realtimeActiveUsers: null,
       activeUsers7d: null,
       latencyMs: Date.now() - startedAt,
@@ -674,21 +702,26 @@ export async function testGa4DataApiConnection(): Promise<{
  * Never fabricates data or blends first-party DB counts.
  */
 export async function fetchPureGa4Dashboard(
-  rangeInput?: string
+  rangeInput?: string,
+  oauthAccessToken?: string,
+  googleAccountEmail?: string | null
 ): Promise<PureGa4DashboardResponse> {
   const startedAt = Date.now();
   const rangeSpec = getDateRangeSpec(rangeInput);
   const runtime = await resolveGa4RuntimeConfig();
-  const tagDiagnostics = buildGa4TagDiagnostics(
-    runtime.tagConfig,
-    Boolean(runtime.parsedAccount)
-  );
+  const useOAuth = Boolean(oauthAccessToken);
+  const credentialSource: Ga4CredentialSource = useOAuth ? "GOOGLE_OAUTH" : runtime.credentialSource;
+  const hasAnyAuth = useOAuth || Boolean(runtime.parsedAccount);
+
+  const tagDiagnostics = buildGa4TagDiagnostics(runtime.tagConfig, hasAnyAuth);
 
   const baseConnection: Ga4ConnectionInfo = {
     connected: false,
-    configured: Boolean(runtime.parsedAccount && isValidGa4PropertyId(runtime.propertyId)),
-    credentialSource: runtime.credentialSource,
+    configured: Boolean(hasAnyAuth && isValidGa4PropertyId(runtime.propertyId)),
+    credentialSource,
     propertyId: runtime.propertyId,
+    googleAccountEmail: useOAuth ? googleAccountEmail || null : null,
+    tokenExpired: false,
     serviceAccountEmail: runtime.parsedAccount?.clientEmail || null,
     projectId: runtime.parsedAccount?.projectId || null,
     keyLast4: runtime.parsedAccount?.privateKeyIdLast4 || null,
@@ -702,7 +735,7 @@ export async function fetchPureGa4Dashboard(
     errorMessage: null,
   };
 
-  if (runtime.parseError) {
+  if (!useOAuth && runtime.parseError) {
     return {
       pureGa4: true,
       connection: {
@@ -722,13 +755,15 @@ export async function fetchPureGa4Dashboard(
     };
   }
 
-  if (!runtime.parsedAccount || !isValidGa4PropertyId(runtime.propertyId)) {
+  if (!hasAnyAuth || !isValidGa4PropertyId(runtime.propertyId)) {
     return {
       pureGa4: true,
       connection: {
         ...baseConnection,
-        errorCode: "NOT_CONFIGURED",
-        errorMessage: null,
+        errorCode: useOAuth ? "NO_PROPERTY_SELECTED" : "NOT_CONFIGURED",
+        errorMessage: useOAuth
+          ? "Signed in with Google. Select your GA4 Property from the auto-discovered dropdown above to load live data."
+          : null,
       },
       tagConfig: runtime.tagConfig,
       tagDiagnostics,
@@ -742,13 +777,15 @@ export async function fetchPureGa4Dashboard(
     };
   }
 
-  const account = runtime.parsedAccount;
+  const actorLabel = useOAuth
+    ? googleAccountEmail || "your signed-in Google account"
+    : runtime.parsedAccount!.clientEmail;
   const propertyId = runtime.propertyId;
   const dateRanges = [{ startDate: rangeSpec.startDate, endDate: rangeSpec.endDate }];
 
   let accessToken: string;
   try {
-    accessToken = await getGa4AccessToken(account);
+    accessToken = useOAuth ? oauthAccessToken! : await getGa4AccessToken(runtime.parsedAccount!);
   } catch (err: any) {
     return {
       pureGa4: true,
@@ -756,7 +793,7 @@ export async function fetchPureGa4Dashboard(
         ...baseConnection,
         latencyMs: Date.now() - startedAt,
         errorCode: "OAUTH_ERROR",
-        errorMessage: err?.message || "Failed to authenticate Service Account with Google OAuth2.",
+        errorMessage: err?.message || "Failed to authenticate with Google OAuth2.",
       },
       tagConfig: runtime.tagConfig,
       tagDiagnostics,
@@ -794,15 +831,17 @@ export async function fetchPureGa4Dashboard(
           { name: "keyEvents" },
         ],
       },
-      account.clientEmail
+      actorLabel
     );
   } catch (err: any) {
+    const isExpired = Boolean(err?.tokenExpired || err?.statusCode === 401);
     return {
       pureGa4: true,
       connection: {
         ...baseConnection,
         latencyMs: Date.now() - startedAt,
-        errorCode: "GA4_API_ERROR",
+        tokenExpired: isExpired,
+        errorCode: isExpired ? "TOKEN_EXPIRED" : "GA4_API_ERROR",
         errorMessage: err?.message || "Failed to query Google Analytics 4 Data API.",
       },
       tagConfig: runtime.tagConfig,
@@ -839,7 +878,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ dimension: { dimensionName: "date" } }],
           limit: 100,
         },
-        account.clientEmail
+        actorLabel
       ),
     rtTotals: () =>
       runGa4Endpoint(
@@ -849,7 +888,7 @@ export async function fetchPureGa4Dashboard(
         {
           metrics: [{ name: "activeUsers" }, { name: "screenPageViews" }, { name: "eventCount" }],
         },
-        account.clientEmail
+        actorLabel
       ),
     rtCountry: () =>
       runGa4Endpoint(
@@ -862,7 +901,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 8,
         },
-        account.clientEmail
+        actorLabel
       ),
     rtDevice: () =>
       runGa4Endpoint(
@@ -875,7 +914,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 5,
         },
-        account.clientEmail
+        actorLabel
       ),
     rtPage: () =>
       runGa4Endpoint(
@@ -888,7 +927,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 8,
         },
-        account.clientEmail
+        actorLabel
       ),
     rtEvent: () =>
       runGa4Endpoint(
@@ -901,7 +940,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "eventCount" }, desc: true }],
           limit: 10,
         },
-        account.clientEmail
+        actorLabel
       ),
     countries: () =>
       runGa4Endpoint(
@@ -920,7 +959,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 20,
         },
-        account.clientEmail
+        actorLabel
       ),
     cities: () =>
       runGa4Endpoint(
@@ -934,7 +973,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 20,
         },
-        account.clientEmail
+        actorLabel
       ),
     genders: () =>
       runGa4Endpoint(
@@ -948,7 +987,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 10,
         },
-        account.clientEmail
+        actorLabel
       ),
     ages: () =>
       runGa4Endpoint(
@@ -962,7 +1001,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 10,
         },
-        account.clientEmail
+        actorLabel
       ),
     interests: () =>
       runGa4Endpoint(
@@ -976,7 +1015,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 15,
         },
-        account.clientEmail
+        actorLabel
       ),
     channels: () =>
       runGa4Endpoint(
@@ -995,7 +1034,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
           limit: 15,
         },
-        account.clientEmail
+        actorLabel
       ),
     sourceMediums: () =>
       runGa4Endpoint(
@@ -1014,7 +1053,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
           limit: 20,
         },
-        account.clientEmail
+        actorLabel
       ),
     referrers: () =>
       runGa4Endpoint(
@@ -1028,7 +1067,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
           limit: 15,
         },
-        account.clientEmail
+        actorLabel
       ),
     campaigns: () =>
       runGa4Endpoint(
@@ -1042,7 +1081,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
           limit: 15,
         },
-        account.clientEmail
+        actorLabel
       ),
     devices: () =>
       runGa4Endpoint(
@@ -1056,7 +1095,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 10,
         },
-        account.clientEmail
+        actorLabel
       ),
     platforms: () =>
       runGa4Endpoint(
@@ -1070,7 +1109,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 10,
         },
-        account.clientEmail
+        actorLabel
       ),
     os: () =>
       runGa4Endpoint(
@@ -1084,7 +1123,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 12,
         },
-        account.clientEmail
+        actorLabel
       ),
     browsers: () =>
       runGa4Endpoint(
@@ -1098,7 +1137,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 12,
         },
-        account.clientEmail
+        actorLabel
       ),
     screens: () =>
       runGa4Endpoint(
@@ -1112,7 +1151,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
           limit: 10,
         },
-        account.clientEmail
+        actorLabel
       ),
     pages: () =>
       runGa4Endpoint(
@@ -1132,7 +1171,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
           limit: 25,
         },
-        account.clientEmail
+        actorLabel
       ),
     events: () =>
       runGa4Endpoint(
@@ -1146,7 +1185,7 @@ export async function fetchPureGa4Dashboard(
           orderBys: [{ metric: { metricName: "eventCount" }, desc: true }],
           limit: 30,
         },
-        account.clientEmail
+        actorLabel
       ),
   };
 
@@ -1453,10 +1492,14 @@ export async function fetchPureGa4Dashboard(
 /**
  * Compact pure GA4 summary for the synced Analytics tab in AdminGoogleHubPage.
  */
-export async function fetchPureGa4HubSummary(daysInput = 30): Promise<PureGa4HubSummary> {
+export async function fetchPureGa4HubSummary(
+  daysInput = 30,
+  oauthAccessToken?: string,
+  googleAccountEmail?: string | null
+): Promise<PureGa4HubSummary> {
   const rangeKey: Ga4DateRangeKey =
     daysInput <= 7 ? "7d" : daysInput <= 14 ? "14d" : daysInput <= 30 ? "30d" : "90d";
-  const full = await fetchPureGa4Dashboard(rangeKey);
+  const full = await fetchPureGa4Dashboard(rangeKey, oauthAccessToken, googleAccountEmail);
 
   if (!full.connection.connected || !full.overview || !full.realtime) {
     return {
@@ -1466,6 +1509,8 @@ export async function fetchPureGa4HubSummary(daysInput = 30): Promise<PureGa4Hub
       propertyId: full.connection.propertyId,
       measurementId: full.tagConfig.measurementId,
       gtmContainerId: full.tagConfig.gtmContainerId,
+      googleAccountEmail: full.connection.googleAccountEmail || null,
+      tokenExpired: Boolean(full.connection.tokenExpired),
       serviceAccountEmail: full.connection.serviceAccountEmail,
       fetchedAt: full.connection.fetchedAt,
       errorMessage: full.connection.errorMessage || null,
@@ -1497,6 +1542,8 @@ export async function fetchPureGa4HubSummary(daysInput = 30): Promise<PureGa4Hub
     propertyId: full.connection.propertyId,
     measurementId: full.tagConfig.measurementId,
     gtmContainerId: full.tagConfig.gtmContainerId,
+    googleAccountEmail: full.connection.googleAccountEmail || null,
+    tokenExpired: false,
     serviceAccountEmail: full.connection.serviceAccountEmail,
     fetchedAt: full.connection.fetchedAt,
     errorMessage: null,

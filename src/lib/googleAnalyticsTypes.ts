@@ -1,12 +1,14 @@
 export type Ga4DateRangeKey = "7d" | "14d" | "28d" | "30d" | "90d";
 
-export type Ga4CredentialSource = "VAULT" | "ENV" | "NONE";
+export type Ga4CredentialSource = "GOOGLE_OAUTH" | "VAULT" | "ENV" | "NONE";
 
 export interface Ga4ConnectionInfo {
   connected: boolean;
   configured: boolean;
   credentialSource: Ga4CredentialSource;
   propertyId: string;
+  googleAccountEmail?: string | null;
+  tokenExpired?: boolean;
   serviceAccountEmail: string | null;
   projectId: string | null;
   keyLast4: string | null;
@@ -229,6 +231,8 @@ export interface PureGa4HubSummary {
   propertyId: string;
   measurementId: string;
   gtmContainerId: string;
+  googleAccountEmail?: string | null;
+  tokenExpired?: boolean;
   serviceAccountEmail: string | null;
   fetchedAt: string;
   errorMessage: string | null;

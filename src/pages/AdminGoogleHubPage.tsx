@@ -27,12 +27,15 @@ import {
 } from "recharts";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../components/ToastContext";
+import { useGoogleConnect } from "../lib/GoogleConnectContext";
+import { GoogleSignInConnectPanel } from "../components/GoogleSignInConnectPanel";
 import type {
   CentralizedIntegrationSettings,
   GoogleTrendsSnapshot,
 } from "../lib/liveCrmIntegrationsTypes";
 
 import type { PureGa4HubSummary } from "../lib/googleAnalyticsTypes";
+import type { PureSearchConsoleResponse } from "../lib/googleConnectTypes";
 
 interface GoogleHubOverview {
   days: number;
@@ -40,6 +43,7 @@ interface GoogleHubOverview {
   brandName: string;
   settings: CentralizedIntegrationSettings;
   pureGa4?: PureGa4HubSummary;
+  liveSearchConsole?: PureSearchConsoleResponse;
   analytics: {
     pageViews: number;
     uniqueSessions: number;
@@ -83,6 +87,12 @@ const GEO_OPTIONS = [
 export function AdminGoogleHubPage() {
   const { user } = useAuth();
   const { addToast } = useToast();
+  const {
+    isConnected: googleSignedIn,
+    selectionVersion,
+    getGoogleHeaders,
+    markTokenExpired,
+  } = useGoogleConnect();
 
   const [activeTab, setActiveTab] = useState<"analytics" | "search-console" | "trends">("analytics");
   const [days, setDays] = useState<number>(30);
@@ -102,13 +112,19 @@ export function AdminGoogleHubPage() {
         const token = await getToken();
         const qs = new URLSearchParams({ days: String(targetDays), geo: targetGeo });
         const res = await fetch(`/api/v1/admin/google-hub/overview?${qs.toString()}`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...getGoogleHeaders(),
+          },
         });
         if (!res.ok) {
           addToast("Failed to load Google Analytics, Search Console & Trends data", "error");
           return;
         }
         const data = (await res.json()) as GoogleHubOverview;
+        if (data.pureGa4?.tokenExpired || data.liveSearchConsole?.tokenExpired) {
+          markTokenExpired();
+        }
         setOverview(data);
         if (data.geo && data.geo !== targetGeo) {
           setGeo(data.geo);
@@ -119,12 +135,12 @@ export function AdminGoogleHubPage() {
         setLoading(false);
       }
     },
-    [getToken, days, geo, addToast]
+    [getToken, getGoogleHeaders, markTokenExpired, days, geo, addToast]
   );
 
   useEffect(() => {
     loadOverview(days, geo);
-  }, [days, geo, loadOverview]);
+  }, [days, geo, googleSignedIn, selectionVersion, loadOverview]);
 
   const handleRefreshLiveTrends = async () => {
     setRefreshingTrends(true);
@@ -210,6 +226,13 @@ export function AdminGoogleHubPage() {
         </div>
       </div>
 
+      {/* Shared One-Click Google Sign-In Bar for GA4, Search Console & Tag Manager */}
+      <GoogleSignInConnectPanel
+        mode="compact"
+        focusService="all"
+        onSelectionsSaved={() => loadOverview(days, geo)}
+      />
+
       {/* Unified Tab Switcher */}
       <div className="bg-white border border-slate-200 rounded-2xl p-2 flex items-center gap-1.5 overflow-x-auto">
         {[
@@ -255,7 +278,12 @@ export function AdminGoogleHubPage() {
                 <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
                   <CheckCircle2 className="w-4 h-4" />
                   Connected to Pure GA4 Property #{overview.pureGa4.propertyId} (
-                  {overview.pureGa4.credentialSource === "VAULT" ? "Vault" : "Server Env"})
+                  {overview.pureGa4.credentialSource === "GOOGLE_OAUTH"
+                    ? "Google Sign-In"
+                    : overview.pureGa4.credentialSource === "VAULT"
+                    ? "Vault"
+                    : "Server Env"}
+                  )
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700">
@@ -500,6 +528,53 @@ export function AdminGoogleHubPage() {
       ) : activeTab === "search-console" ? (
         /* ================= TAB 2: GOOGLE SEARCH CONSOLE ================= */
         <div className="space-y-5">
+          {overview.liveSearchConsole?.connected && overview.liveSearchConsole.summary && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-slate-900 text-white rounded-2xl p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Live Clicks ({overview.liveSearchConsole.rangeLabel})
+                </p>
+                <p className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
+                  {overview.liveSearchConsole.summary.totalClicks.toLocaleString()}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                  {overview.liveSearchConsole.siteUrl}
+                </p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Live Impressions
+                </p>
+                <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                  {overview.liveSearchConsole.summary.totalImpressions.toLocaleString()}
+                </p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Avg CTR
+                </p>
+                <p className="text-2xl font-bold font-mono tabular-nums text-indigo-700 mt-1">
+                  {overview.liveSearchConsole.summary.averageCtr.toFixed(2)}%
+                </p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Avg Position
+                </p>
+                <p className="text-2xl font-bold font-mono tabular-nums text-teal-700 mt-1">
+                  {overview.liveSearchConsole.summary.averagePosition.toFixed(1)}
+                </p>
+                <Link
+                  to="/admin/search-console"
+                  className="text-[11px] font-semibold text-teal-700 hover:underline inline-flex items-center gap-1 mt-0.5"
+                >
+                  <span>Full Search Console</span>
+                  <ExternalLink className="w-3 h-3" />
+                </Link>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-4">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">

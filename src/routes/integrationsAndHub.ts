@@ -120,7 +120,14 @@ adminGoogleHubRouter.get(
     try {
       const days = Number(req.query.days) || 30;
       const geo = typeof req.query.geo === "string" ? req.query.geo : undefined;
-      const overview = await getUnifiedGoogleHubOverview({ days, geo });
+      const { extractGoogleOAuthContext } = await import("../services/GoogleAccountConnectorService.ts");
+      const { oauthAccessToken, googleAccountEmail } = extractGoogleOAuthContext(req);
+      const overview = await getUnifiedGoogleHubOverview({
+        days,
+        geo,
+        oauthAccessToken,
+        googleAccountEmail,
+      });
       res.json(overview);
     } catch (err: any) {
       res.status(500).json({ error: err?.message || "Failed to load unified Google hub." });
