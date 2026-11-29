@@ -143,12 +143,16 @@ export function Footer() {
           <div className="flex flex-wrap items-center gap-4 sm:gap-6">
             <Link to="/search" className="hover:underline">Find Sitters</Link>
             <Link to="/guides" className="hover:underline">Pet Care Guides</Link>
+            <Link to="/blog" className="hover:underline">Blog &amp; News</Link>
             <Link to="/about" className="hover:underline">About</Link>
             <Link to="/contact" className="hover:underline">Contact</Link>
             <Link to="/privacy" className="hover:underline">Privacy</Link>
             <Link to="/terms" className="hover:underline">Terms</Link>
             <a href="/sitemap.xml" className="hover:underline opacity-80">
               Sitemap
+            </a>
+            <a href="/rss.xml" className="hover:underline opacity-80">
+              RSS
             </a>
           </div>
         </div>

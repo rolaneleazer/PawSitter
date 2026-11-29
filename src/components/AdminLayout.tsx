@@ -44,6 +44,7 @@ import {
   Check,
   RotateCcw,
   Save,
+  Newspaper,
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useAuth } from "../lib/AuthContext";
@@ -90,6 +91,7 @@ const ICON_MAP: Record<AdminSidebarIconKey, React.ComponentType<{ className?: st
   Server,
   Bell,
   ScrollText,
+  Newspaper,
 };
 
 interface AdminLayoutProps {

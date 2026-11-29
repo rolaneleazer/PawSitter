@@ -80,8 +80,9 @@ export function SeoHeadManager() {
   useEffect(() => {
     const pathname = location.pathname;
 
-    // GuideDetailPage handles article-specific title, meta description & JSON-LD
+    // GuideDetailPage & BlogPostDetailPage handle article-specific title, meta description & JSON-LD
     const isGuideDetail = /^\/guides\/[^/]+$/.test(pathname);
+    const isBlogDetail = /^\/blog\/[^/]+$/.test(pathname);
     const isAdminOrPrivate =
       pathname.startsWith("/admin") ||
       pathname.startsWith("/sitter/") ||
@@ -90,7 +91,7 @@ export function SeoHeadManager() {
       pathname.startsWith("/notifications") ||
       pathname.startsWith("/book/");
 
-    if (isGuideDetail) {
+    if (isGuideDetail || isBlogDetail) {
       upsertMetaTag("name", "robots", "index, follow");
       return;
     }

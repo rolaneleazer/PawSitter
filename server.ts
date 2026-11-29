@@ -1,4 +1,5 @@
 import "dotenv/config";
+import fs from "fs";
 import http from "http";
 import express from "express";
 import path from "path";
@@ -42,6 +43,16 @@ import {
 import { attachLiveChatWebSocketServer } from "./src/services/LiveChatCrmService.ts";
 import { codeAuditorRouter } from "./src/routes/codeAuditor.ts";
 import { environmentHubRouter } from "./src/routes/environmentHub.ts";
+import {
+  adminMarketingStudioRouter,
+  publicBlogRouter,
+} from "./src/routes/marketingStudio.ts";
+import {
+  getPublishedBlogPostBySlug,
+  injectBlogPostMetaIntoHtml,
+  loadPublishedBlogPostsForSeo,
+  renderBlogRssXml,
+} from "./src/services/MarketingContentService.ts";
 import {
   loadAiVisibilitySettings,
   loadPublishedGuides,
@@ -1147,9 +1158,12 @@ app.get(["/llms.txt", "/.well-known/llms.txt"], async (req, res) => {
   try {
     const { settings, siteConfig } = await loadAiVisibilitySettings();
     const origin = resolveEffectiveOrigin(settings, reqOrigin);
-    const guides = await loadPublishedGuides(false);
+    const [guides, blogPosts] = await Promise.all([
+      loadPublishedGuides(false),
+      loadPublishedBlogPostsForSeo(),
+    ]);
     res.type("text/plain; charset=utf-8");
-    res.send(renderLlmsTxt(origin, settings, siteConfig, guides));
+    res.send(renderLlmsTxt(origin, settings, siteConfig, guides, blogPosts));
   } catch {
     res.type("text/plain; charset=utf-8");
     res.send("# PawShield\nSafe, verified pet sitting with protected payments and live GPS updates.\n");
@@ -1162,9 +1176,12 @@ app.get("/llms-full.txt", async (req, res) => {
   try {
     const { settings, siteConfig } = await loadAiVisibilitySettings();
     const origin = resolveEffectiveOrigin(settings, reqOrigin);
-    const guides = await loadPublishedGuides(true);
+    const [guides, blogPosts] = await Promise.all([
+      loadPublishedGuides(true),
+      loadPublishedBlogPostsForSeo(),
+    ]);
     res.type("text/plain; charset=utf-8");
-    res.send(renderLlmsFullTxt(origin, settings, siteConfig, guides));
+    res.send(renderLlmsFullTxt(origin, settings, siteConfig, guides, blogPosts));
   } catch {
     res.type("text/plain; charset=utf-8");
     res.send("# PawShield Knowledge Hub\n");
@@ -1177,11 +1194,35 @@ app.get("/sitemap.xml", async (req, res) => {
   try {
     const { settings, siteConfig } = await loadAiVisibilitySettings();
     const origin = resolveEffectiveOrigin(settings, reqOrigin);
-    const guides = await loadPublishedGuides(false);
+    const [guides, blogPosts] = await Promise.all([
+      loadPublishedGuides(false),
+      loadPublishedBlogPostsForSeo(),
+    ]);
     res.type("application/xml; charset=utf-8");
-    res.send(renderSitemapXml(origin, siteConfig, guides));
+    res.send(renderSitemapXml(origin, siteConfig, guides, blogPosts));
   } catch {
     res.status(500).send("Error generating sitemap");
+  }
+});
+
+// Dynamic RSS 2.0 Feed for Published Blog & News Articles
+app.get("/rss.xml", async (req, res) => {
+  const reqOrigin = getCanonicalOrigin(req);
+  try {
+    const { settings, siteConfig } = await loadAiVisibilitySettings();
+    const origin = resolveEffectiveOrigin(settings, reqOrigin);
+    const blogPosts = await loadPublishedBlogPostsForSeo();
+    res.type("application/rss+xml; charset=utf-8");
+    res.send(
+      renderBlogRssXml(
+        origin,
+        siteConfig.global.siteName || "PawShield",
+        siteConfig.footer.description || "Verified pet care news, safety tips, and local pet sitting guides.",
+        blogPosts
+      )
+    );
+  } catch {
+    res.status(500).send("Error generating RSS feed");
   }
 });
 
@@ -1230,6 +1271,7 @@ app.get("/api/v1/office/status", (req, res) => {
 app.get("/go/:code", handleTrackedShortLinkRedirect);
 app.use("/api/live-chat", publicLiveChatRouter);
 app.use("/api/public/integrations", publicIntegrationsRouter);
+app.use("/api/public/blog", publicBlogRouter);
 app.use("/api/v1/admin/live-inbox", requireAuth, adminLiveInboxRouter);
 app.use("/api/v1/admin/crm", requireAuth, adminCrmRouter);
 app.use("/api/v1/admin/integrations", requireAuth, adminIntegrationsRouter);
@@ -1237,6 +1279,7 @@ app.use("/api/v1/admin/google-hub", requireAuth, adminGoogleHubRouter);
 app.use("/api/v1/admin/code-auditor", requireAuth, codeAuditorRouter);
 app.use("/api/v1/admin/environment-hub", requireAuth, environmentHubRouter);
 app.use("/api/v1/admin/social-growth", requireAuth, socialGrowthRouter);
+app.use("/api/v1/admin/marketing-studio", requireAuth, adminMarketingStudioRouter);
 app.use("/api/v1/admin/ai-visibility", requireAuth, aiVisibilityRouter);
 app.use("/api/v1/admin", requireAuth, adminRouter);
 app.use("/api/notifications", notificationsRouter);
@@ -1264,10 +1307,60 @@ export async function startServer() {
       server: { middlewareMode: true },
       appType: "spa",
     });
+
+    // Server-side OpenGraph / Twitter Card / BlogPosting JSON-LD injection for /blog/:slug
+    app.get("/blog/:slug", async (req, res, next) => {
+      try {
+        const slug = String(req.params.slug || "").trim();
+        const post = await getPublishedBlogPostBySlug(slug, false);
+        if (!post) return next();
+
+        const indexHtmlPath = path.join(process.cwd(), "index.html");
+        const rawTemplate = fs.readFileSync(indexHtmlPath, "utf-8");
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const { settings, siteConfig } = await loadAiVisibilitySettings();
+        const origin = resolveEffectiveOrigin(settings, getCanonicalOrigin(req));
+        const injected = injectBlogPostMetaIntoHtml(
+          transformed,
+          post,
+          origin,
+          siteConfig.global.siteName || "PawShield"
+        );
+        res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(injected);
+      } catch {
+        next();
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
+
+    app.get("/blog/:slug", async (req, res) => {
+      const indexHtmlPath = path.join(distPath, "index.html");
+      try {
+        const slug = String(req.params.slug || "").trim();
+        const post = await getPublishedBlogPostBySlug(slug, false);
+        if (!post) {
+          res.sendFile(indexHtmlPath);
+          return;
+        }
+        const rawHtml = fs.readFileSync(indexHtmlPath, "utf-8");
+        const { settings, siteConfig } = await loadAiVisibilitySettings();
+        const origin = resolveEffectiveOrigin(settings, getCanonicalOrigin(req));
+        const injected = injectBlogPostMetaIntoHtml(
+          rawHtml,
+          post,
+          origin,
+          siteConfig.global.siteName || "PawShield"
+        );
+        res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(injected);
+      } catch {
+        res.sendFile(indexHtmlPath);
+      }
+    });
+
     app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });

@@ -223,6 +223,7 @@ export const DEFAULT_SITE_CMS_CONFIG: SiteCmsConfig = {
       { id: "nav-search", label: "Find a Sitter", path: "/search", visible: true },
       { id: "nav-become", label: "Become a Sitter", path: "/become-a-sitter", visible: true },
       { id: "nav-guides", label: "Pet Care Guides", path: "/guides", visible: true },
+      { id: "nav-blog", label: "Blog & News", path: "/blog", visible: true },
       { id: "nav-about", label: "About Us", path: "/about", visible: true },
       { id: "nav-contact", label: "Contact", path: "/contact", visible: true },
     ],
@@ -241,6 +242,7 @@ export const DEFAULT_SITE_CMS_CONFIG: SiteCmsConfig = {
       { id: "f-search", label: "Search Available Sitters", path: "/search" },
       { id: "f-become", label: "Apply as a Pet Sitter", path: "/become-a-sitter" },
       { id: "f-guides", label: "Pet Care Guides & Tips", path: "/guides" },
+      { id: "f-blog", label: "Blog & Pet Care News", path: "/blog" },
     ],
     companyTitle: "Trust & Policies",
     companyLinks: [

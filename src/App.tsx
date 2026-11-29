@@ -71,6 +71,9 @@ import { AdminCrmPage } from "./pages/AdminCrmPage";
 import { AdminGoogleHubPage } from "./pages/AdminGoogleHubPage";
 import { AdminIntegrationsSetupPage } from "./pages/AdminIntegrationsSetupPage";
 import { AdminCodeAuditorPage } from "./pages/AdminCodeAuditorPage";
+import { AdminMarketingStudioPage } from "./pages/AdminMarketingStudioPage";
+import { BlogHubPage } from "./pages/BlogHubPage";
+import { BlogPostDetailPage } from "./pages/BlogPostDetailPage";
 
 export default function App() {
   return (
@@ -187,6 +190,8 @@ export default function App() {
                       <Route path="contact" element={<ContactUsPage />} />
                       <Route path="guides" element={<GuidesKnowledgeHubPage />} />
                       <Route path="guides/:slug" element={<GuideDetailPage />} />
+                      <Route path="blog" element={<BlogHubPage />} />
+                      <Route path="blog/:slug" element={<BlogPostDetailPage />} />
 
                       {/* Protected Sitter Routes */}
                       <Route
@@ -258,6 +263,7 @@ export default function App() {
                         <Route path="search-console" element={<AdminSearchConsolePage />} />
                         <Route path="ai-visibility" element={<AdminAiVisibilityPage />} />
                         <Route path="social-growth" element={<AdminSocialGrowthPage />} />
+                        <Route path="marketing-studio" element={<AdminMarketingStudioPage />} />
                         <Route path="platform-fees" element={<AdminPlatformFeesPage />} />
                         <Route path="adsense" element={<AdminAdSensePage />} />
                         <Route path="pages-studio" element={<AdminPagesStudioPage />} />

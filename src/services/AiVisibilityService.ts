@@ -288,11 +288,21 @@ export async function loadPublishedGuides(includeBody = false): Promise<Publishe
   }
 }
 
+export interface PublishedBlogSeoRow {
+  slug: string;
+  title: string;
+  metaDescription?: string | null;
+  excerpt?: string | null;
+  category?: string | null;
+  updatedAt?: string | Date | null;
+}
+
 export function renderLlmsTxt(
   origin: string,
   settings: AiVisibilitySettings,
   siteConfig: SiteCmsConfig,
-  guides: PublishedGuideRow[]
+  guides: PublishedGuideRow[],
+  blogPosts: PublishedBlogSeoRow[] = []
 ): string {
   const brand = siteConfig.global.siteName || "PawShield";
   const tagline = siteConfig.global.tagline || "Verified Pet Care Network";
@@ -355,6 +365,19 @@ export function renderLlmsTxt(
     }
   }
 
+  if (blogPosts.length > 0) {
+    lines.push("", "## Published Blog & Pet Care News");
+    lines.push(`- [Blog & News Hub](${origin}/blog): Latest pet care news, seasonal safety advisories, and practical sitting advice.`);
+    lines.push(`- [RSS Feed](${origin}/rss.xml): Live RSS 2.0 syndication feed.`);
+    for (const post of blogPosts.slice(0, 25)) {
+      lines.push(`### [${post.title}](${origin}/blog/${post.slug})`);
+      if (post.metaDescription || post.excerpt) {
+        lines.push(String(post.metaDescription || post.excerpt));
+      }
+      lines.push("");
+    }
+  }
+
   return `${lines.join("\n").trim()}\n`;
 }
 
@@ -362,9 +385,10 @@ export function renderLlmsFullTxt(
   origin: string,
   settings: AiVisibilitySettings,
   siteConfig: SiteCmsConfig,
-  guides: PublishedGuideRow[]
+  guides: PublishedGuideRow[],
+  blogPosts: PublishedBlogSeoRow[] = []
 ): string {
-  const base = renderLlmsTxt(origin, settings, siteConfig, []);
+  const base = renderLlmsTxt(origin, settings, siteConfig, [], blogPosts);
   const sections: string[] = [base.trim(), "", "---", "", "## Full Guide Transcripts"];
   for (const row of guides) {
     sections.push(`### ${row.title}`);
@@ -392,7 +416,8 @@ function escapeXml(value: string): string {
 export function renderSitemapXml(
   origin: string,
   siteConfig: SiteCmsConfig,
-  guides: PublishedGuideRow[]
+  guides: PublishedGuideRow[],
+  blogPosts: PublishedBlogSeoRow[] = []
 ): string {
   const routePriority: Array<{ key: CorePageKey; changefreq: string; priority: string }> = [
     { key: "home", changefreq: "daily", priority: "1.0" },
@@ -416,10 +441,22 @@ export function renderSitemapXml(
     );
   }
 
+  // Always include the public Blog & News hub
+  entries.push(
+    `  <url>\n    <loc>${escapeXml(`${origin}/blog`)}</loc>\n    <changefreq>daily</changefreq>\n    <priority>0.9</priority>\n  </url>`
+  );
+
   for (const guide of guides) {
     const lastMod = new Date(guide.updated_at || Date.now()).toISOString().split("T")[0];
     entries.push(
       `  <url>\n    <loc>${escapeXml(`${origin}/guides/${guide.slug}`)}</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.85</priority>\n  </url>`
+    );
+  }
+
+  for (const post of blogPosts) {
+    const lastMod = new Date(post.updatedAt || Date.now()).toISOString().split("T")[0];
+    entries.push(
+      `  <url>\n    <loc>${escapeXml(`${origin}/blog/${post.slug}`)}</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.85</priority>\n  </url>`
     );
   }
 

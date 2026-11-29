@@ -25,7 +25,8 @@ export type AdminSidebarIconKey =
   | "Database"
   | "Server"
   | "Bell"
-  | "ScrollText";
+  | "ScrollText"
+  | "Newspaper";
 
 export interface CanonicalAdminNavItem {
   id: string;
@@ -187,6 +188,14 @@ export const CANONICAL_ADMIN_NAV_GROUPS: CanonicalAdminNavGroup[] = [
         iconKey: "Radar",
         badge: "AI Probe",
         badgeColor: "bg-teal-100 text-teal-800",
+      },
+      {
+        id: "marketing-studio",
+        defaultName: "Marketing & SEO Studio",
+        path: "/admin/marketing-studio",
+        iconKey: "Newspaper",
+        badge: "Blog & SEO",
+        badgeColor: "bg-indigo-100 text-indigo-800",
       },
       {
         id: "social-growth",
