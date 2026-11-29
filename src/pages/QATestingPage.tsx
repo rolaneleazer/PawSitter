@@ -46,6 +46,7 @@ import { SitterMembershipModal } from "../components/SitterMembershipModal";
 import { ReferralShareModal } from "../components/ReferralShareModal";
 import { TaskProofModal } from "../components/TaskProofModal";
 import { ProofViewerModal } from "../components/ProofViewerModal";
+import { isDevQuickToolsEnabled } from "../lib/runtimeEnv";
 
 interface RoleAccount {
   role: "PET_SITTER" | "ADMIN" | "PET_OWNER";
@@ -93,41 +94,47 @@ export function QATestingPage() {
     completedPhotoUrl: "https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=600&auto=format&fit=crop&q=80"
   };
 
-  // Role Accounts for Multi-Role Login QA
-  const [roleAccounts, setRoleAccounts] = useState<RoleAccount[]>([
-    {
-      role: "PET_SITTER",
-      name: "Sitter 2 (Caregiver)",
-      email: "sitter2@yahoo.com",
-      password: "123",
-      notes: "Direct email/password auth bypasses Firebase popup limitations.",
-      status: "READY",
-    },
-    {
-      role: "ADMIN",
-      name: "Platform Administrator",
-      email: "admin@pawshield.com",
-      password: "123",
-      notes: "Superuser with full governance, fee configuration, and role reset authority.",
-      status: "READY",
-    },
-    {
-      role: "PET_OWNER",
-      name: "Maria Santos (Pet Owner)",
-      email: "owner@pawshield.com",
-      password: "123",
-      notes: "Pet Parent account with registered pets and escrow booking authority.",
-      status: "READY",
-    },
-    {
-      role: "PET_SITTER",
-      name: "Elena Rostova (Sitter 1)",
-      email: "sitter@pawshield.com",
-      password: "123",
-      notes: "Verified Sitter with GPS arrival tracking and rate management.",
-      status: "READY",
-    },
-  ]);
+  const devDemoLoginsEnabled = import.meta.env.DEV && isDevQuickToolsEnabled();
+
+  // Role Accounts for Multi-Role Login QA (local development only — stripped from production builds)
+  const [roleAccounts, setRoleAccounts] = useState<RoleAccount[]>(() =>
+    import.meta.env.DEV && isDevQuickToolsEnabled()
+      ? [
+          {
+            role: "PET_SITTER",
+            name: "Sitter 2 (Caregiver)",
+            email: "sitter2@yahoo.com",
+            password: "123",
+            notes: "Direct email/password auth bypasses Firebase popup limitations.",
+            status: "READY",
+          },
+          {
+            role: "ADMIN",
+            name: "Platform Administrator",
+            email: "admin@pawshield.com",
+            password: "123",
+            notes: "Superuser with full governance, fee configuration, and role reset authority.",
+            status: "READY",
+          },
+          {
+            role: "PET_OWNER",
+            name: "Maria Santos (Pet Owner)",
+            email: "owner@pawshield.com",
+            password: "123",
+            notes: "Pet Parent account with registered pets and escrow booking authority.",
+            status: "READY",
+          },
+          {
+            role: "PET_SITTER",
+            name: "Elena Rostova (Sitter 1)",
+            email: "sitter@pawshield.com",
+            password: "123",
+            notes: "Verified Sitter with GPS arrival tracking and rate management.",
+            status: "READY",
+          },
+        ]
+      : []
+  );
 
   // Playwright Test Execution State
   const [runningPlaywright, setRunningPlaywright] = useState(false);
@@ -278,11 +285,20 @@ export function QATestingPage() {
     },
     {
       id: "m15",
-      name: "Multi-Role Direct Auth (sitter2@yahoo.com / 123)",
+      name: devDemoLoginsEnabled
+        ? "Multi-Role Direct Auth (Dev Test Account)"
+        : "Production Auth Guard & Role Enforcement",
       category: "Auth & Playwright",
-      description: "Robust hybrid auth supporting direct email/password fallback, bypassing Firebase popup errors.",
-      actionLabel: "Test Sitter 2 Login",
-      onTrigger: () => testSingleRoleAccount("sitter2@yahoo.com", "123"),
+      description: devDemoLoginsEnabled
+        ? "Hybrid auth supporting direct email/password login for local dev QA."
+        : "Demo quick sign-in accounts are disabled in production; standard Google & email authentication enforced.",
+      ...(devDemoLoginsEnabled
+        ? {
+            actionLabel: "Test Dev Sitter Login",
+            onTrigger: () =>
+              roleAccounts[0] && testSingleRoleAccount(roleAccounts[0].email, roleAccounts[0].password),
+          }
+        : { link: "/admin/users" }),
     },
     {
       id: "m16",
@@ -742,8 +758,19 @@ test.describe('PawShield Platform & Care Routine Test Suite', () => {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {roleAccounts.map((acc) => {
+              {roleAccounts.length === 0 ? (
+                <div className="p-5 rounded-2xl border border-emerald-200 bg-emerald-50/60 text-xs text-emerald-900 flex items-start gap-3">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold">Production Safeguard Active</div>
+                    <p className="text-emerald-800/90 mt-0.5 leading-relaxed">
+                      One-click demo account credentials are hidden in production builds to protect your live platform. Use local development mode for quick multi-role switching.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {roleAccounts.map((acc) => {
                   const isCurrent = (user?.email || "").toLowerCase() === acc.email.toLowerCase();
                   return (
                     <div
@@ -817,7 +844,8 @@ test.describe('PawShield Platform & Care Routine Test Suite', () => {
                     </div>
                   );
                 })}
-              </div>
+                </div>
+              )}
             </div>
 
             {/* Playwright Terminal Logs */}

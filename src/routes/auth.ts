@@ -80,8 +80,8 @@ authRouter.post("/register-email", async (req: Request, res: Response) => {
       return res.status(400).json({ error: "Valid email and password are required." });
     }
 
-    if (password.length < 3) {
-      return res.status(400).json({ error: "Password must be at least 3 characters." });
+    if (typeof password !== "string" || password.length < 8) {
+      return res.status(400).json({ error: "Password must be at least 8 characters." });
     }
 
     const cleanEmail = email.trim().toLowerCase();
@@ -93,14 +93,17 @@ authRouter.post("/register-email", async (req: Request, res: Response) => {
     const uid = `user_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const passwordHash = hashPassword(password);
 
+    // Public self-registration strictly permits PET_OWNER or PET_SITTER only (never ADMIN)
+    const safeRole = role === "PET_SITTER" ? "PET_SITTER" : "PET_OWNER";
+
     const inserted = await db.insert(users).values({
       uid,
       email: cleanEmail,
       name: name?.trim() || null,
-      role: role === "PET_SITTER" ? "PET_SITTER" : role === "ADMIN" ? "ADMIN" : "PET_OWNER",
+      role: safeRole,
       passwordHash,
       phone: phone?.trim() || null,
-      isVerified: role === "PET_SITTER" ? false : true
+      isVerified: safeRole === "PET_SITTER" ? false : true
     }).returning();
 
     const newUser = inserted[0];
@@ -146,12 +149,15 @@ authRouter.post("/register-email", async (req: Request, res: Response) => {
 authRouter.post("/change-password", requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { currentPassword, newPassword } = req.body;
-    if (!newPassword || newPassword.length < 3) {
-      return res.status(400).json({ error: "New password must be at least 3 characters." });
+    if (!newPassword || typeof newPassword !== "string" || newPassword.length < 8) {
+      return res.status(400).json({ error: "New password must be at least 8 characters." });
     }
 
     const user = req.dbUser;
-    if (user.passwordHash && currentPassword) {
+    if (user.passwordHash) {
+      if (!currentPassword || typeof currentPassword !== "string") {
+        return res.status(400).json({ error: "Current password is required." });
+      }
       const isValid = verifyPassword(currentPassword, user.passwordHash);
       if (!isValid) {
         return res.status(400).json({ error: "Current password is incorrect." });

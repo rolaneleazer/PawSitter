@@ -10,6 +10,7 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { SeoHeadManager } from "./components/SeoHeadManager";
 import { PublicAnalyticsInjector } from "./components/PublicAnalyticsInjector";
 import { GoogleConnectProvider } from "./lib/GoogleConnectContext";
+import { isProductionRuntime } from "./lib/runtimeEnv";
 
 import { Layout } from "./components/Layout";
 import { AdminLayout } from "./components/AdminLayout";
@@ -91,7 +92,18 @@ export default function App() {
                       <Route path="become-a-sitter" element={<BecomeSitterPage />} />
                       <Route path="become-sitter" element={<BecomeSitterPage />} />
                       <Route path="ai-agent" element={<Navigate to="/admin/bugs" replace />} />
-                      <Route path="qa-testing" element={<QATestingPage />} />
+                      <Route
+                        path="qa-testing"
+                        element={
+                          isProductionRuntime() ? (
+                            <ProtectedRoute allowedRoles={["ADMIN"]}>
+                              <QATestingPage />
+                            </ProtectedRoute>
+                          ) : (
+                            <QATestingPage />
+                          )
+                        }
+                      />
                       <Route path="sitters/:id" element={<SitterProfilePage />} />
                       
                       {/* Booking Flows */}

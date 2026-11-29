@@ -75,7 +75,7 @@ export function BecomeSitterPage() {
     legalLastName: "",
     mobileNumber: "",
     email: "",
-    password: "123",
+    password: "",
     birthDate: "",
     address: "",
     city: "Manila",
@@ -170,6 +170,16 @@ export function BecomeSitterPage() {
         toast({ title: "Incomplete Details", description: "Please provide your legal name and mobile number.", type: "error" });
         return;
       }
+      if (!user) {
+        if (!formData.email.trim() || !formData.email.includes("@")) {
+          toast({ title: "Email Required", description: "Please enter a valid email address.", type: "error" });
+          return;
+        }
+        if (formData.password.length < 8) {
+          toast({ title: "Password Too Short", description: "Please choose a password with at least 8 characters.", type: "error" });
+          return;
+        }
+      }
       setStep(2);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else if (step === 2) {
@@ -208,9 +218,15 @@ export function BecomeSitterPage() {
           setStep(1);
           return;
         }
+        if (!formData.password || formData.password.length < 8) {
+          toast({ title: "Password Required", description: "Password must be at least 8 characters.", type: "error" });
+          setLoading(false);
+          setStep(1);
+          return;
+        }
         await registerWithEmail(
           formData.email.trim(),
-          formData.password || "123",
+          formData.password,
           `${formData.legalFirstName} ${formData.legalLastName}`.trim(),
           "PET_SITTER",
           formData.mobileNumber.trim()
@@ -469,9 +485,11 @@ export function BecomeSitterPage() {
                         <input
                           type="password"
                           required
+                          minLength={8}
+                          autoComplete="new-password"
                           value={formData.password}
                           onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                          placeholder="At least 3 characters (e.g. 123)"
+                          placeholder="At least 8 characters"
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
                         />
                       </div>

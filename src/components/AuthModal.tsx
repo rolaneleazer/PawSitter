@@ -3,6 +3,7 @@ import { useAuth } from "../lib/AuthContext";
 import { useToast } from "./ToastContext";
 import { X, Mail, Lock, User as UserIcon, ShieldCheck, Sparkles } from "lucide-react";
 import { CountryPhoneInput } from "./CountryPhoneInput";
+import { isDevQuickToolsEnabled } from "../lib/runtimeEnv";
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -73,8 +74,8 @@ export function AuthModal({
         setError("First name and last name are required.");
         return;
       }
-      if (password.length < 3) {
-        setError("Password must be at least 3 characters.");
+      if (password.length < 8) {
+        setError("Password must be at least 8 characters.");
         return;
       }
     }
@@ -313,13 +314,15 @@ export function AuthModal({
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === "signup" ? "At least 6 characters" : "Enter your password"}
+                minLength={mode === "signup" ? 8 : undefined}
+                autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                placeholder={mode === "signup" ? "At least 8 characters" : "Enter your password"}
                 className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
               />
             </div>
           </div>
 
-          {mode === "signin" && (
+          {import.meta.env.DEV && isDevQuickToolsEnabled() && mode === "signin" && (
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
               <span className="text-[10px] font-bold tracking-wider uppercase text-slate-500 block">
                 ⚡ Quick Sign-In Accounts (Password: 123)

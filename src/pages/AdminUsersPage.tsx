@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../components/ToastContext";
+import { generateStrongPassword } from "../lib/runtimeEnv";
 import {
   Users,
   Search,
@@ -50,7 +51,7 @@ export function AdminUsersPage() {
   const [newUser, setNewUser] = useState({
     name: "",
     email: "",
-    password: "123",
+    password: "",
     role: "PET_OWNER",
     customRoleId: "",
     phone: "",
@@ -59,7 +60,7 @@ export function AdminUsersPage() {
 
   // Password Reset Modal State (Admin Reset Password)
   const [passwordModalUser, setPasswordModalUser] = useState<any | null>(null);
-  const [newPasswordInput, setNewPasswordInput] = useState("123");
+  const [newPasswordInput, setNewPasswordInput] = useState("");
   const [resettingPassword, setResettingPassword] = useState(false);
 
   // Suspension Modal State (Prompt Reason)
@@ -243,6 +244,14 @@ export function AdminUsersPage() {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newUser.password || newUser.password.trim().length < 8) {
+      toast({
+        title: "Invalid Password",
+        description: "Password must be at least 8 characters.",
+        type: "error",
+      });
+      return;
+    }
     setCreating(true);
     try {
       const token = await user?.getIdToken();
@@ -255,7 +264,7 @@ export function AdminUsersPage() {
         body: JSON.stringify({
           name: newUser.name,
           email: newUser.email,
-          password: newUser.password || "123",
+          password: newUser.password.trim(),
           role: newUser.role,
           phone: newUser.phone || undefined,
           customRoleId: newUser.customRoleId ? Number(newUser.customRoleId) : null,
@@ -266,11 +275,11 @@ export function AdminUsersPage() {
         const createdUser = await res.json();
         toast({
           title: "User Created Successfully",
-          description: `Account created for ${createdUser.email} (Password: ${newUser.password || "123"}).`,
+          description: `Account created for ${createdUser.email}.`,
           type: "success",
         });
         setShowCreateModal(false);
-        setNewUser({ name: "", email: "", password: "123", role: "PET_OWNER", customRoleId: "", phone: "" });
+        setNewUser({ name: "", email: "", password: "", role: "PET_OWNER", customRoleId: "", phone: "" });
         fetchUsers();
       } else {
         const data = await res.json().catch(() => ({}));
@@ -286,8 +295,8 @@ export function AdminUsersPage() {
   const handleAdminResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!passwordModalUser) return;
-    if (!newPasswordInput || newPasswordInput.trim().length < 3) {
-      toast({ title: "Invalid Password", description: "Password must be at least 3 characters.", type: "error" });
+    if (!newPasswordInput || newPasswordInput.trim().length < 8) {
+      toast({ title: "Invalid Password", description: "Password must be at least 8 characters.", type: "error" });
       return;
     }
 
@@ -311,7 +320,7 @@ export function AdminUsersPage() {
           type: "success",
         });
         setPasswordModalUser(null);
-        setNewPasswordInput("123");
+        setNewPasswordInput("");
         fetchUsers();
       } else {
         toast({ title: "Password Reset Failed", description: data.error || "Could not reset password", type: "error" });
@@ -664,7 +673,7 @@ export function AdminUsersPage() {
                           <button
                             onClick={() => {
                               setPasswordModalUser(u);
-                              setNewPasswordInput("123");
+                              setNewPasswordInput("");
                             }}
                             className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 flex items-center gap-1 transition-colors"
                             title="Reset password for this user or admin"
@@ -877,16 +886,27 @@ export function AdminUsersPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Password *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider">Password *</label>
+                  <button
+                    type="button"
+                    onClick={() => setNewUser({ ...newUser, password: generateStrongPassword(12) })}
+                    className="text-[11px] font-bold text-teal-700 hover:text-teal-800 cursor-pointer"
+                  >
+                    Generate Strong Password
+                  </button>
+                </div>
                 <input
                   required
+                  minLength={8}
                   type="text"
+                  autoComplete="new-password"
                   value={newUser.password}
                   onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
-                  placeholder="Default: 123"
+                  placeholder="At least 8 characters"
                   className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-slate-900 focus:outline-none"
                 />
-                <span className="text-[10px] text-slate-400 mt-1 block">Default set to '123' for fast test logins.</span>
+                <span className="text-[10px] text-slate-400 mt-1 block">Minimum 8 characters required for new accounts.</span>
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Mobile Phone (Optional)</label>
@@ -966,27 +986,23 @@ export function AdminUsersPage() {
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     required
+                    minLength={8}
                     type="text"
+                    autoComplete="new-password"
                     value={newPasswordInput}
                     onChange={(e) => setNewPasswordInput(e.target.value)}
-                    placeholder="Enter new password (e.g. 123)"
+                    placeholder="Enter new password (min 8 characters)"
                     className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
                   />
                 </div>
-                <div className="flex gap-1.5 mt-2">
+                <div className="flex items-center justify-between mt-2">
+                  <span className="text-[10px] text-slate-400">Minimum 8 characters required.</span>
                   <button
                     type="button"
-                    onClick={() => setNewPasswordInput("123")}
-                    className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded"
+                    onClick={() => setNewPasswordInput(generateStrongPassword(12))}
+                    className="px-2.5 py-1 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer"
                   >
-                    Quick: "123"
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNewPasswordInput("Password123!")}
-                    className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded"
-                  >
-                    Quick: "Password123!"
+                    Generate Strong Password
                   </button>
                 </div>
               </div>

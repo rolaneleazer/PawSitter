@@ -10,6 +10,11 @@ import { SystemMetricsService } from "../services/SystemMetricsService.ts";
 import { OwaspAuditService } from "../services/OwaspAuditService.ts";
 import { officeAgentService, type AgentId } from "../services/OfficeAgentService.ts";
 import { getSupabaseConfigSummary, isSupabaseSdkConfigured } from "../lib/supabase.ts";
+import {
+  ADMIN_SIDEBAR_CONFIG_KEY,
+  getDefaultAdminSidebarConfig,
+  sanitizeAdminSidebarConfig,
+} from "../lib/adminSidebarConfig.ts";
 
 export const adminRouter = Router();
 
@@ -247,7 +252,11 @@ adminRouter.post("/users/manual", requireRole(["ADMIN"]), async (req: AuthReques
       return res.status(400).json({ error: `A user with email ${cleanEmail} already exists.` });
     }
 
-    const effectivePassword = password && password.trim().length > 0 ? password.trim() : "Password123!";
+    if (!password || typeof password !== "string" || password.trim().length < 8) {
+      return res.status(400).json({ error: "Password must be at least 8 characters." });
+    }
+
+    const effectivePassword = password.trim();
     const passwordHash = hashPassword(effectivePassword);
 
     // Attempt Firebase Admin creation if available, or generate a safe unique uid
@@ -255,7 +264,7 @@ adminRouter.post("/users/manual", requireRole(["ADMIN"]), async (req: AuthReques
     try {
       const userRecord = await adminAuth.createUser({
         email: cleanEmail,
-        password: effectivePassword.length >= 6 ? effectivePassword : "Password123!",
+        password: effectivePassword,
         displayName: name || undefined,
       });
       if (userRecord?.uid) {
@@ -403,8 +412,8 @@ adminRouter.patch("/users/:id/password", requireRole(["ADMIN"]), async (req: Aut
     const { id } = req.params;
     const { newPassword } = req.body;
 
-    if (!newPassword || newPassword.trim().length < 3) {
-      return res.status(400).json({ error: "New password must be at least 3 characters." });
+    if (!newPassword || typeof newPassword !== "string" || newPassword.trim().length < 8) {
+      return res.status(400).json({ error: "New password must be at least 8 characters." });
     }
 
     const userId = parseInt(id, 10);
@@ -3662,8 +3671,111 @@ adminRouter.post("/office/speed", requireRole(["ADMIN"]), async (req: AuthReques
   }
 });
 
+// =========================================================================
+// CUSTOMIZABLE ADMIN SIDEBAR NAVIGATION CONFIG (POSTGRESQL SYNCED)
+// =========================================================================
 
+// GET /api/v1/admin/sidebar-config
+adminRouter.get("/sidebar-config", requireRole(["ADMIN"]), async (_req: AuthRequest, res: Response) => {
+  try {
+    const rows = await db
+      .select()
+      .from(runtimeEnvironmentConfigs)
+      .where(eq(runtimeEnvironmentConfigs.configKey, ADMIN_SIDEBAR_CONFIG_KEY))
+      .limit(1);
 
+    if (rows.length === 0) {
+      return res.json({
+        config: getDefaultAdminSidebarConfig(),
+        isDefault: true,
+      });
+    }
 
+    let parsed: unknown = {};
+    try {
+      parsed = JSON.parse(rows[0].configValue);
+    } catch {
+      parsed = {};
+    }
 
+    const config = sanitizeAdminSidebarConfig(parsed, {
+      updatedAt: rows[0].updatedAt ? new Date(rows[0].updatedAt).toISOString() : undefined,
+      updatedBy: rows[0].updatedBy || undefined,
+    });
 
+    res.json({ config, isDefault: false });
+  } catch (error: any) {
+    console.error("Load admin sidebar config error:", error);
+    res.status(500).json({ error: "Failed to load sidebar configuration", cause: error.message });
+  }
+});
+
+// PUT /api/v1/admin/sidebar-config
+adminRouter.put("/sidebar-config", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const incoming = req.body?.config ?? req.body;
+    if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) {
+      return res.status(400).json({ error: "Invalid sidebar configuration payload." });
+    }
+
+    const actor = req.dbUser?.email || req.user?.email || "admin";
+    const nowIso = new Date().toISOString();
+    const sanitized = sanitizeAdminSidebarConfig(incoming, {
+      updatedAt: nowIso,
+      updatedBy: actor,
+    });
+
+    const serialized = JSON.stringify(sanitized);
+    const existing = await db
+      .select({ id: runtimeEnvironmentConfigs.id })
+      .from(runtimeEnvironmentConfigs)
+      .where(eq(runtimeEnvironmentConfigs.configKey, ADMIN_SIDEBAR_CONFIG_KEY))
+      .limit(1);
+
+    if (existing.length > 0) {
+      await db
+        .update(runtimeEnvironmentConfigs)
+        .set({
+          configValue: serialized,
+          category: "UI_PREFS",
+          description: "Customized Admin Console sidebar order, labels, and visibility",
+          isSecret: false,
+          updatedBy: actor,
+          updatedAt: new Date(),
+        })
+        .where(eq(runtimeEnvironmentConfigs.id, existing[0].id));
+    } else {
+      await db.insert(runtimeEnvironmentConfigs).values({
+        configKey: ADMIN_SIDEBAR_CONFIG_KEY,
+        configValue: serialized,
+        category: "UI_PREFS",
+        description: "Customized Admin Console sidebar order, labels, and visibility",
+        isSecret: false,
+        updatedBy: actor,
+        updatedAt: new Date(),
+      });
+    }
+
+    res.json({ success: true, config: sanitized });
+  } catch (error: any) {
+    console.error("Save admin sidebar config error:", error);
+    res.status(500).json({ error: "Failed to save sidebar configuration", cause: error.message });
+  }
+});
+
+// DELETE /api/v1/admin/sidebar-config - Reset sidebar customization to defaults
+adminRouter.delete("/sidebar-config", requireRole(["ADMIN"]), async (_req: AuthRequest, res: Response) => {
+  try {
+    await db
+      .delete(runtimeEnvironmentConfigs)
+      .where(eq(runtimeEnvironmentConfigs.configKey, ADMIN_SIDEBAR_CONFIG_KEY));
+
+    res.json({
+      success: true,
+      config: getDefaultAdminSidebarConfig(),
+    });
+  } catch (error: any) {
+    console.error("Reset admin sidebar config error:", error);
+    res.status(500).json({ error: "Failed to reset sidebar configuration", cause: error.message });
+  }
+});

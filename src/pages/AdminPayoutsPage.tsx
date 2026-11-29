@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from "react";
-import { AdminLayout } from "../components/AdminLayout";
 import {
   Wallet,
   CheckCircle2,
@@ -352,7 +351,6 @@ export const AdminPayoutsPage: React.FC = () => {
   };
 
   return (
-    <AdminLayout activeNav="payouts">
       <div className="space-y-6">
         {/* Header and Quick Stats */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1164,6 +1162,5 @@ export const AdminPayoutsPage: React.FC = () => {
           </div>
         )}
       </div>
-    </AdminLayout>
   );
 };
