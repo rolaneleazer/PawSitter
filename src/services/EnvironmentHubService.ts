@@ -40,6 +40,7 @@ import type {
 const VAULT_ALLOWED_KEYS_BY_SERVICE: Record<string, string[]> = {
   "lark-mail": ["SMTP_PASS", "IMAP_PASS"],
   "google-analytics": ["GA4_SERVICE_ACCOUNT_JSON"],
+  "google-search-console": ["GSC_SERVICE_ACCOUNT_JSON"],
   "stripe-payments": ["STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_WEBHOOK_SECRET"],
   "monetization-growth": ["APIFY_API_TOKEN", "SCRAPECREATORS_API_KEY"],
 };
@@ -48,6 +49,7 @@ const VAULT_SECRET_LABELS: Record<string, string> = {
   SMTP_PASS: "Lark Mail Authorization Code",
   IMAP_PASS: "Optional Separate IMAP Code",
   GA4_SERVICE_ACCOUNT_JSON: "GA4 Service Account JSON Key",
+  GSC_SERVICE_ACCOUNT_JSON: "Search Console Service Account JSON Key",
   STRIPE_SECRET_KEY: "Stripe Secret Key",
   STRIPE_PUBLISHABLE_KEY: "Stripe Publishable Key",
   STRIPE_WEBHOOK_SECRET: "Stripe Webhook Signing Secret",
@@ -425,8 +427,34 @@ export async function testEnvironmentService(
     const gsc = settings.googleSearchConsole;
     const hasVerification = Boolean(gsc.verificationToken?.trim());
     const hasProperty = Boolean(gsc.propertyUrl?.trim());
-    let reachabilityNote = "";
 
+    const { fetchLiveSearchConsoleData } = await import("./GoogleAccountConnectorService.ts");
+    const liveProbe = await fetchLiveSearchConsoleData({ range: "7d", searchType: "WEB" });
+
+    if (liveProbe.connected && liveProbe.summary) {
+      return {
+        serviceId,
+        status: "connected",
+        statusLabel:
+          liveProbe.credentialSource === "VAULT" ? "Connected (Vault)" : "Connected (Live API)",
+        message: `Live Search Console API verified for ${liveProbe.siteUrl} (${liveProbe.serviceAccountEmail || "Vault"}) · ${liveProbe.summary.totalClicks.toLocaleString()} clicks, ${liveProbe.summary.totalImpressions.toLocaleString()} impressions (7d).`,
+        latencyMs: liveProbe.latencyMs,
+        checkedAt: nowIso,
+      };
+    }
+
+    if (liveProbe.configured && liveProbe.errorMessage) {
+      return {
+        serviceId,
+        status: "warning",
+        statusLabel: "API Permission Needed",
+        message: liveProbe.errorMessage,
+        latencyMs: liveProbe.latencyMs,
+        checkedAt: nowIso,
+      };
+    }
+
+    let reachabilityNote = "";
     if (hasProperty && /^https?:\/\//i.test(gsc.propertyUrl)) {
       const controller = new AbortController();
       const t = setTimeout(() => controller.abort(), 5000);
@@ -458,7 +486,7 @@ export async function testEnvironmentService(
         serviceId,
         status: "warning",
         statusLabel: "Partially Configured",
-        message: "Provide both Property URL and Google site verification token to finish Search Console setup.",
+        message: "Provide Property URL and either a Service Account JSON key or verification meta token.",
         latencyMs: Date.now() - startedAt,
         checkedAt: nowIso,
       };
@@ -764,6 +792,7 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
     apifySecret,
     scrapeCreatorsSecret,
     ga4Secret,
+    gscSecret,
   ] = await Promise.all([
     loadIntegrationSettings(),
     loadRuntimeConfigMap(),
@@ -776,10 +805,12 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
     resolveVaultSecret("APIFY_API_TOKEN"),
     resolveVaultSecret("SCRAPECREATORS_API_KEY"),
     resolveVaultSecret("GA4_SERVICE_ACCOUNT_JSON"),
+    resolveVaultSecret("GSC_SERVICE_ACCOUNT_JSON"),
   ]);
   const readiness = getDeploymentReadiness();
   const { extractSafeServiceAccountMeta } = await import("./GoogleAnalyticsDataService.ts");
   const ga4SaMeta = extractSafeServiceAccountMeta(ga4Secret.value);
+  const gscSaMeta = extractSafeServiceAccountMeta(gscSecret.value);
 
   // Run fast non-destructive live checks in parallel on page load
   const [dbProbe, trendsProbe, liveChatProbe, analyticsProbe] = await Promise.all([
@@ -1227,10 +1258,10 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       latencyMs: 0,
       checkedAt,
       canTestLive: true,
-      testButtonLabel: "Probe Property & Sitemap",
+      testButtonLabel: "Verify Live Search Console",
       setupGuideUrl: "https://search.google.com/search-console",
-      vaultBacked: false,
-      connectedViaVault: false,
+      vaultBacked: true,
+      connectedViaVault: gscSecret.source === "VAULT",
       highlights: [
         { label: "Property", value: settings.googleSearchConsole.propertyUrl || "Not Set" },
         { label: "Country", value: settings.googleSearchConsole.targetCountry || "PH" },
@@ -1241,7 +1272,7 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
           label: "Search Console Property URL",
           type: "url",
           value: settings.googleSearchConsole.propertyUrl,
-          placeholder: "https://pawshield.ph",
+          placeholder: "sc-domain:thepetssitters.com or https://www.thepetssitters.com/",
         },
         {
           key: "verificationToken",
@@ -1266,7 +1297,37 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
           placeholder: "PH",
         },
       ],
-      secrets: [],
+      secrets: [
+        {
+          key: "GSC_SERVICE_ACCOUNT_JSON",
+          label: "Google Cloud Service Account JSON (Optional — or reuses GA4 key)",
+          configured: Boolean(gscSecret.value),
+          maskedPreview: gscSaMeta.clientEmail
+            ? `${gscSaMeta.clientEmail} (••••${gscSaMeta.keyLast4 || "JSON"})`
+            : gscSecret.last4
+            ? `••••${gscSecret.last4}`
+            : null,
+          last4: gscSaMeta.keyLast4 || gscSecret.last4,
+          activeSource: gscSecret.source,
+          vaultEditable: true,
+          inputType: "textarea",
+          source:
+            gscSecret.source === "VAULT"
+              ? "Encrypted Vault (AES-256-GCM)"
+              : gscSecret.source === "ENV"
+              ? "Server Environment Fallback"
+              : "Not Connected",
+          required: false,
+          placeholder: gscSaMeta.clientEmail
+            ? `Saved (${gscSaMeta.clientEmail}) — paste a new Service Account JSON key to rotate`
+            : '{"type": "service_account", "project_id": "...", "client_email": "...", "private_key": "-----BEGIN PRIVATE KEY-----..."}',
+          hint: "Encrypted AES-256-GCM in PostgreSQL and never returned to the browser. Leave blank to automatically reuse your GA4 Service Account JSON, or paste a dedicated key and add its client_email in Search Console → Settings → Users and permissions.",
+          setupGuideUrl: "https://console.cloud.google.com/iam-admin/serviceaccounts",
+          lastVerifiedAt: gscSecret.metadata?.lastVerifiedAt || null,
+          lastVerifyMessage: gscSecret.metadata?.lastVerifyMessage || null,
+          lastVerifyLatencyMs: gscSecret.metadata?.lastVerifyLatencyMs ?? null,
+        },
+      ],
     },
     {
       id: "google-trends",
@@ -2026,7 +2087,10 @@ export async function connectAndVerifyVaultService(
       if (!allowedSecrets.includes(secretKey) || isBootstrapOnlySecret(secretKey)) {
         throw new Error(`Key "${secretKey}" is not permitted for Vault service "${serviceId}".`);
       }
-      if (secretKey === "GA4_SERVICE_ACCOUNT_JSON") {
+      if (
+        secretKey === "GA4_SERVICE_ACCOUNT_JSON" ||
+        secretKey === "GSC_SERVICE_ACCOUNT_JSON"
+      ) {
         const { parseAndValidateGa4ServiceAccount, clearGa4TokenCache } = await import(
           "./GoogleAnalyticsDataService.ts"
         );
@@ -2067,7 +2131,7 @@ export async function disconnectVaultService(
     throw new Error(`Service "${serviceId}" is not managed by the Encrypted Vault.`);
   }
   const { removedKeys } = await disconnectServiceVaultSecrets(serviceId, actor);
-  if (serviceId === "google-analytics") {
+  if (serviceId === "google-analytics" || serviceId === "google-search-console") {
     const { clearGa4TokenCache } = await import("./GoogleAnalyticsDataService.ts");
     clearGa4TokenCache();
   }

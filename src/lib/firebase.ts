@@ -5,6 +5,7 @@ import firebaseConfig from "../../firebase-applet-config.json";
 const app = getApps().find((a) => a.name === "[DEFAULT]") || initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const googleAuthProvider = new GoogleAuthProvider();
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId || "";
 
 // Secondary named Firebase App for Google Workspace / Analytics / Search Console / GTM OAuth.
 // Isolates the Google Integrations sign-in popup from PawShield's primary Admin auth session

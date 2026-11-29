@@ -1,6 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "firebase/auth";
-import { createGoogleConnectProvider, googleIntegrationsAuth } from "./firebase";
+import {
+  createGoogleConnectProvider,
+  FIREBASE_PROJECT_ID,
+  googleIntegrationsAuth,
+} from "./firebase";
 import { useAuth } from "./AuthContext";
 import { useToast } from "../components/ToastContext";
 import type { GoogleDiscoveryResponse } from "./googleConnectTypes";
@@ -25,6 +29,8 @@ interface GoogleConnectContextValue {
   discovery: GoogleDiscoveryResponse | null;
   selections: GoogleResourceSelections;
   error: string | null;
+  unauthorizedDomain: string | null;
+  firebaseProjectId: string;
   selectionVersion: number;
   signInWithGoogle: () => Promise<boolean>;
   signOutGoogle: () => Promise<void>;
@@ -63,6 +69,7 @@ export function GoogleConnectProvider({ children }: { children: React.ReactNode 
   const [savingSelections, setSavingSelections] = useState(false);
   const [tokenExpired, setTokenExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
   const [selectionVersion, setSelectionVersion] = useState(0);
 
   const getAdminToken = useCallback(async (): Promise<string> => {
@@ -84,6 +91,7 @@ export function GoogleConnectProvider({ children }: { children: React.ReactNode 
     setDiscovery(null);
     setTokenExpired(false);
     setError(null);
+    setUnauthorizedDomain(null);
   }, []);
 
   // Clear in-memory Google token whenever the isolated Firebase auth signs out
@@ -258,6 +266,7 @@ export function GoogleConnectProvider({ children }: { children: React.ReactNode 
 
     setSigningIn(true);
     setError(null);
+    setUnauthorizedDomain(null);
     setTokenExpired(false);
 
     try {
@@ -316,11 +325,15 @@ export function GoogleConnectProvider({ children }: { children: React.ReactNode 
         message =
           "Your browser blocked the Google Sign-In popup. Allow popups for this site and click Sign in with Google again.";
       } else if (code === "auth/unauthorized-domain") {
-        message =
-          "This preview domain is not yet authorized in Firebase Authentication. Check OAuth configuration.";
+        const host =
+          typeof window !== "undefined" && window.location?.hostname
+            ? window.location.hostname
+            : "this domain";
+        setUnauthorizedDomain(host);
+        message = `Domain "${host}" is not yet in Firebase Authentication → Authorized domains for project "${FIREBASE_PROJECT_ID}". Add it once in Firebase Console and click Sign in with Google again.`;
       }
       setError(message);
-      toast({ title: "Google Sign-In Cancelled", description: message, type: "error" });
+      toast({ title: "Google Sign-In Blocked", description: message, type: "error" });
       return false;
     } finally {
       setSigningIn(false);
@@ -355,6 +368,8 @@ export function GoogleConnectProvider({ children }: { children: React.ReactNode 
       discovery,
       selections,
       error,
+      unauthorizedDomain,
+      firebaseProjectId: FIREBASE_PROJECT_ID,
       selectionVersion,
       signInWithGoogle,
       signOutGoogle,
@@ -375,6 +390,7 @@ export function GoogleConnectProvider({ children }: { children: React.ReactNode 
       discovery,
       selections,
       error,
+      unauthorizedDomain,
       selectionVersion,
       signInWithGoogle,
       signOutGoogle,

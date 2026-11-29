@@ -3163,6 +3163,123 @@ adminRouter.put("/search-console/config", requireRole(["ADMIN"]), async (req: Au
   }
 });
 
+// POST /api/v1/admin/search-console/connect - Manual Service Account JSON + Property URL setup & live verification
+adminRouter.post("/search-console/connect", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const actor = req.user?.email || req.user?.uid || "admin";
+    const { loadIntegrationSettings, saveIntegrationSettings } = await import(
+      "../services/CentralizedIntegrationsService.ts"
+    );
+    const { saveVaultSecret, recordServiceVaultVerification } = await import(
+      "../services/EncryptedVaultService.ts"
+    );
+    const { clearGa4TokenCache, parseAndValidateGa4ServiceAccount } = await import(
+      "../services/GoogleAnalyticsDataService.ts"
+    );
+    const { fetchLiveSearchConsoleData } = await import(
+      "../services/GoogleAccountConnectorService.ts"
+    );
+
+    const current = await loadIntegrationSettings();
+    const siteUrl = String(
+      req.body.siteUrl ?? req.body.site_url ?? current.googleSearchConsole.propertyUrl ?? ""
+    ).trim();
+    if (!siteUrl) {
+      return res.status(400).json({
+        success: false,
+        error:
+          "Please enter your Search Console Property URL (e.g. sc-domain:thepetssitters.com or https://www.thepetssitters.com/).",
+      });
+    }
+
+    const rawJson =
+      typeof req.body.serviceAccountJson === "string" ? req.body.serviceAccountJson.trim() : "";
+    if (rawJson) {
+      parseAndValidateGa4ServiceAccount(rawJson);
+      await saveVaultSecret({
+        secretKey: "GSC_SERVICE_ACCOUNT_JSON",
+        serviceId: "google-search-console",
+        label: "Google Search Console Service Account JSON",
+        plaintextValue: rawJson,
+        actor,
+      });
+      clearGa4TokenCache();
+    }
+
+    const verificationToken =
+      req.body.verificationTag !== undefined || req.body.verification_tag !== undefined
+        ? String(req.body.verificationTag ?? req.body.verification_tag ?? "").trim()
+        : current.googleSearchConsole.verificationToken;
+    const sitemapUrl =
+      req.body.sitemapUrl !== undefined || req.body.sitemap_url !== undefined
+        ? String(req.body.sitemapUrl ?? req.body.sitemap_url ?? "").trim()
+        : current.googleSearchConsole.sitemapUrl;
+    const targetCountry =
+      req.body.targetCountry !== undefined || req.body.target_country !== undefined
+        ? String(req.body.targetCountry ?? req.body.target_country ?? "").trim()
+        : current.googleSearchConsole.targetCountry;
+
+    await saveIntegrationSettings(
+      {
+        ...current,
+        googleSearchConsole: {
+          ...current.googleSearchConsole,
+          propertyUrl: siteUrl,
+          verificationToken,
+          sitemapUrl: sitemapUrl || "/sitemap.xml",
+          targetCountry: targetCountry || "PH",
+        },
+      },
+      actor
+    );
+
+    const range = typeof req.body.range === "string" ? req.body.range : "28d";
+    const searchType = typeof req.body.searchType === "string" ? req.body.searchType : "WEB";
+    const data = await fetchLiveSearchConsoleData({ siteUrlOverride: siteUrl, range, searchType });
+
+    await recordServiceVaultVerification("google-search-console", {
+      status: data.connected ? "connected" : "disconnected",
+      message: data.connected
+        ? `Live Search Console verified for ${siteUrl} (${data.serviceAccountEmail || "Vault"}).`
+        : data.errorMessage || "Search Console verification failed.",
+      latencyMs: data.latencyMs,
+    }).catch(() => {});
+
+    res.status(data.connected ? 200 : 400).json({
+      success: data.connected,
+      data,
+      error: data.connected ? undefined : data.errorMessage || "Failed to verify Search Console API.",
+    });
+  } catch (error: any) {
+    res.status(400).json({
+      success: false,
+      error: error?.message || "Failed to connect Google Search Console Service Account.",
+    });
+  }
+});
+
+// POST /api/v1/admin/search-console/disconnect - Remove GSC Service Account JSON from Encrypted Vault
+adminRouter.post("/search-console/disconnect", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const actor = req.user?.email || req.user?.uid || "admin";
+    const { disconnectServiceVaultSecrets } = await import("../services/EncryptedVaultService.ts");
+    const { clearGa4TokenCache } = await import("../services/GoogleAnalyticsDataService.ts");
+    const { fetchLiveSearchConsoleData } = await import(
+      "../services/GoogleAccountConnectorService.ts"
+    );
+
+    const { removedKeys } = await disconnectServiceVaultSecrets("google-search-console", actor);
+    clearGa4TokenCache();
+    const data = await fetchLiveSearchConsoleData({ range: "28d", searchType: "WEB" });
+
+    res.json({ success: true, removedKeys, data });
+  } catch (error: any) {
+    res.status(500).json({
+      error: error?.message || "Failed to disconnect Google Search Console Vault credentials.",
+    });
+  }
+});
+
 // POST /api/v1/admin/search-console/inspect - Live Google URL inspection simulator
 adminRouter.post("/search-console/inspect", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {

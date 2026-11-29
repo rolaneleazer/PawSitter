@@ -47,12 +47,6 @@ interface CachedAccessToken {
   expiresAtMs: number;
 }
 
-let cachedToken: CachedAccessToken | null = null;
-
-export function clearGa4TokenCache(): void {
-  cachedToken = null;
-}
-
 export function normalizeGa4PropertyId(raw: string | undefined | null): string {
   return String(raw || "")
     .replace(/^properties\//i, "")
@@ -183,11 +177,21 @@ function base64UrlEncode(input: Buffer | string): string {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-async function getGa4AccessToken(account: ParsedGa4ServiceAccount): Promise<string> {
-  const cacheKey = `${account.clientEmail}:${account.privateKeyId || "default"}`;
+const cachedTokensByScope = new Map<string, CachedAccessToken>();
+
+export function clearGa4TokenCache(): void {
+  cachedTokensByScope.clear();
+}
+
+export async function getGoogleServiceAccountAccessToken(
+  account: ParsedGa4ServiceAccount,
+  scope: string
+): Promise<string> {
+  const cacheKey = `${account.clientEmail}:${account.privateKeyId || "default"}:${scope}`;
   const nowMs = Date.now();
-  if (cachedToken && cachedToken.cacheKey === cacheKey && cachedToken.expiresAtMs > nowMs + 60_000) {
-    return cachedToken.accessToken;
+  const cached = cachedTokensByScope.get(cacheKey);
+  if (cached && cached.expiresAtMs > nowMs + 60_000) {
+    return cached.accessToken;
   }
 
   const iat = Math.floor(nowMs / 1000);
@@ -196,7 +200,7 @@ async function getGa4AccessToken(account: ParsedGa4ServiceAccount): Promise<stri
   const claimSet = base64UrlEncode(
     JSON.stringify({
       iss: account.clientEmail,
-      scope: GA4_READONLY_SCOPE,
+      scope,
       aud: GOOGLE_OAUTH_TOKEN_URI,
       exp,
       iat,
@@ -234,11 +238,11 @@ async function getGa4AccessToken(account: ParsedGa4ServiceAccount): Promise<stri
     }
 
     const expiresInSec = Number(json.expires_in) || 3500;
-    cachedToken = {
+    cachedTokensByScope.set(cacheKey, {
       cacheKey,
       accessToken: json.access_token,
       expiresAtMs: nowMs + Math.max(300, expiresInSec - 300) * 1000,
-    };
+    });
 
     return json.access_token;
   } catch (err: any) {
@@ -249,6 +253,10 @@ async function getGa4AccessToken(account: ParsedGa4ServiceAccount): Promise<stri
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function getGa4AccessToken(account: ParsedGa4ServiceAccount): Promise<string> {
+  return getGoogleServiceAccountAccessToken(account, GA4_READONLY_SCOPE);
 }
 
 interface Ga4ApiRow {

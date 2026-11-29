@@ -2293,22 +2293,6 @@ export function AdminEnvironmentPage() {
                   /* STANDARD & VAULT-BACKED SERVICE INSPECTOR               */
                   /* ======================================================= */
                   <div className="divide-y divide-slate-200">
-                    {/* One-Click Sign in with Google (Primary for GA4 & Search Console) */}
-                    {(activeService.id === "google-analytics" ||
-                      activeService.id === "google-search-console") && (
-                      <div className="p-6 bg-slate-50/50">
-                        <GoogleSignInConnectPanel
-                          mode="full"
-                          focusService={
-                            activeService.id === "google-analytics" ? "ga4" : "search-console"
-                          }
-                          title="No Manual API Keys Required — Sign in with Google"
-                          subtitle="Click the button to sign in with your Google account, automatically discover your GA4 properties, verified Search Console sites, and Tag Manager containers, and pull live traffic data immediately. The Encrypted Service Account Vault below remains optional."
-                          onSelectionsSaved={() => fetchOverview(true)}
-                        />
-                      </div>
-                    )}
-
                     {/* Editable Existing Values Form */}
                     {activeService.fields.length > 0 && (
                       <form onSubmit={handleSaveService} className="p-6 space-y-5">
@@ -2599,6 +2583,22 @@ export function AdminEnvironmentPage() {
                           </div>
                         </div>
                       </form>
+                    )}
+
+                    {/* Optional One-Click Sign in with Google for GA4 & Search Console */}
+                    {(activeService.id === "google-analytics" ||
+                      activeService.id === "google-search-console") && (
+                      <div className="p-6 bg-slate-50/50">
+                        <GoogleSignInConnectPanel
+                          mode="full"
+                          focusService={
+                            activeService.id === "google-analytics" ? "ga4" : "search-console"
+                          }
+                          title="Optional Alternative — Sign in with Google"
+                          subtitle="Prefer browser sign-in instead of manual Service Account JSON? Sign in with your Google account to auto-discover GA4 properties, verified Search Console sites, and Tag Manager containers."
+                          onSelectionsSaved={() => fetchOverview(true)}
+                        />
+                      </div>
                     )}
 
                     {/* Core Bootstrap Server Secrets (Read-Only Masked) */}

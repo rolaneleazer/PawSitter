@@ -103,7 +103,7 @@ export function AdminGoogleAnalyticsPage() {
   const [dashboard, setDashboard] = useState<PureGa4DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [showVaultFallback, setShowVaultFallback] = useState(false);
+  const [connectMode, setConnectMode] = useState<"manual" | "google-signin">("manual");
 
   // Tag settings form state
   const [tagForm, setTagForm] = useState<Ga4TagConfig>({
@@ -561,65 +561,82 @@ export function AdminGoogleAnalyticsPage() {
         </div>
       ) : !isConnected && activeTab !== "tags-setup" ? (
         /* =====================================================================
-           STRICT GA-ONLY DISCONNECTED STATE: PRIMARY SIGN IN WITH GOOGLE + OPTIONAL VAULT
+           STRICT GA-ONLY DISCONNECTED STATE: MANUAL SETUP (DEFAULT) + GOOGLE SIGN-IN
            ===================================================================== */
         <div className="space-y-5">
-          <GoogleSignInConnectPanel
-            mode="full"
-            focusService="ga4"
-            title="No Manual API Keys Required — Sign in with Google"
-            subtitle="Sign in once with the Google account that owns your Google Analytics 4 property. We automatically discover your GA4 properties, Web Stream Measurement ID (G-...), Search Console sites, and GTM containers so you can pick from a dropdown and pull 100% pure live GA4 metrics."
-            onSelectionsSaved={() => fetchDashboard(range, true)}
-          />
-
-          {conn?.errorMessage && (
-            <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-2">
-              <div className="font-semibold flex items-center gap-1.5">
-                <XCircle className="w-4 h-4 shrink-0" />
-                <span>Google Analytics 4 API Returned an Error</span>
-              </div>
-              <p className="leading-relaxed">{conn.errorMessage}</p>
-            </div>
-          )}
-
-          {/* Optional Secondary Toggle: Server-Side Service Account JSON (Encrypted Vault) */}
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setShowVaultFallback((v) => !v)}
-              className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <KeyRound className="w-4 h-4 text-slate-500 shrink-0" />
-                <div>
-                  <span className="text-xs font-bold text-slate-900">
-                    Optional: Use Server Service Account JSON (Encrypted Vault) instead
-                  </span>
-                  <p className="text-[11px] text-slate-500">
-                    Best if you want background 24/7 server-side GA4 access without signing in per browser session.
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-semibold text-teal-700 whitespace-nowrap shrink-0">
-                {showVaultFallback ? "Hide Vault Setup" : "Configure Service Account"}
-              </span>
-            </button>
-
-            {showVaultFallback && (
-              <div className="p-5 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left: Setup Guide & Live Error Details */}
-          <div className="lg:col-span-5 bg-slate-50/50 border border-slate-200 rounded-xl p-5 space-y-5">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2 text-slate-900">
-                <ShieldCheck className="w-4 h-4 text-teal-700" />
-                <h2 className="text-sm font-bold">Server Service Account Setup (Optional)</h2>
-              </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                This dashboard displays <strong>100% pure live data from Google Analytics 4</strong>{" "}
-                only—zero mock estimates or blended local database counters. You can optionally
-                encrypt a Google Cloud Service Account JSON key in the Vault as a fallback.
+          {/* Mode Switcher: Manual Google Details vs One-Click Google Sign-In */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Choose How to Connect Google Analytics 4
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Enter your GA4 Property ID, Measurement ID, GTM Container ID, and Service Account
+                JSON manually (works 24/7 on any domain without OAuth verification), or sign in with
+                Google.
               </p>
             </div>
+            <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg shrink-0">
+              <button
+                type="button"
+                onClick={() => setConnectMode("manual")}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                  connectMode === "manual"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Manual Setup (Vault)
+              </button>
+              <button
+                type="button"
+                onClick={() => setConnectMode("google-signin")}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                  connectMode === "google-signin"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Sign in with Google
+              </button>
+            </div>
+          </div>
+
+          {connectMode === "google-signin" ? (
+            <div className="space-y-4">
+              <GoogleSignInConnectPanel
+                mode="full"
+                focusService="ga4"
+                title="Sign in with Google — Auto-Discover GA4 Properties"
+                subtitle="Sign in with your Google account to automatically list your GA4 properties, Web Stream Measurement ID (G-...), Search Console sites, and GTM containers."
+                onSelectionsSaved={() => fetchDashboard(range, true)}
+              />
+              {conn?.errorMessage && (
+                <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-2">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span>Google Analytics 4 API Returned an Error</span>
+                  </div>
+                  <p className="leading-relaxed">{conn.errorMessage}</p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Left: Setup Guide & Live Error Details */}
+              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 text-slate-900">
+                    <ShieldCheck className="w-4 h-4 text-teal-700" />
+                    <h2 className="text-base font-bold">Manual Google Analytics 4 Setup</h2>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    This dashboard displays <strong>100% pure live data from Google Analytics 4</strong>{" "}
+                    only—zero mock estimates or blended local database counters. Enter your GA4
+                    Property ID, Measurement Tag, GTM ID, and Google Cloud Service Account JSON on
+                    the right to connect permanently without OAuth popups.
+                  </p>
+                </div>
 
             {conn?.errorMessage && (
               <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-2">
@@ -903,9 +920,8 @@ export function AdminGoogleAnalyticsPage() {
               </div>
             </form>
           </div>
-              </div>
-            )}
-          </div>
+        </div>
+          )}
         </div>
       ) : (
         /* =====================================================================

@@ -1,5 +1,11 @@
 import type { Request } from "express";
 import { loadIntegrationSettings } from "./CentralizedIntegrationsService.ts";
+import { resolveVaultSecret } from "./EncryptedVaultService.ts";
+import {
+  getGoogleServiceAccountAccessToken,
+  parseAndValidateGa4ServiceAccount,
+  type ParsedGa4ServiceAccount,
+} from "./GoogleAnalyticsDataService.ts";
 import type {
   DiscoveredGa4Property,
   DiscoveredGa4Stream,
@@ -387,9 +393,52 @@ function normalizeSearchConsoleType(raw?: string): { apiType: string; label: str
   return { apiType: "web", label: "WEB" };
 }
 
+const SEARCH_CONSOLE_READONLY_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
+
+async function resolveSearchConsoleServiceAccount(): Promise<{
+  source: "VAULT" | "ENV" | "NONE";
+  parsedAccount: ParsedGa4ServiceAccount | null;
+  reusedGa4ServiceAccount: boolean;
+  parseError: string | null;
+}> {
+  const [gscSecret, ga4Secret] = await Promise.all([
+    resolveVaultSecret("GSC_SERVICE_ACCOUNT_JSON"),
+    resolveVaultSecret("GA4_SERVICE_ACCOUNT_JSON"),
+  ]);
+
+  const useGsc = Boolean(gscSecret.value && gscSecret.value.trim());
+  const chosen = useGsc ? gscSecret : ga4Secret;
+  if (!chosen.value || !chosen.value.trim()) {
+    return {
+      source: "NONE",
+      parsedAccount: null,
+      reusedGa4ServiceAccount: false,
+      parseError: null,
+    };
+  }
+
+  try {
+    const parsedAccount = parseAndValidateGa4ServiceAccount(chosen.value);
+    return {
+      source: chosen.source === "VAULT" ? "VAULT" : "ENV",
+      parsedAccount,
+      reusedGa4ServiceAccount: !useGsc,
+      parseError: null,
+    };
+  } catch (err: any) {
+    return {
+      source: chosen.source === "VAULT" ? "VAULT" : "ENV",
+      parsedAccount: null,
+      reusedGa4ServiceAccount: !useGsc,
+      parseError: err?.message || "Invalid Google Service Account JSON.",
+    };
+  }
+}
+
 /**
  * Fetches 100% pure live Google Search Console performance telemetry & sitemaps
- * using the signed-in Google account's OAuth token. Never fabricates mock metrics.
+ * using either the signed-in Google OAuth token OR a manual Service Account JSON in Encrypted Vault.
+ * Never fabricates mock metrics.
  */
 export async function fetchLiveSearchConsoleData(params: {
   oauthAccessToken?: string;
@@ -399,15 +448,32 @@ export async function fetchLiveSearchConsoleData(params: {
   searchType?: string;
 }): Promise<PureSearchConsoleResponse> {
   const startedAt = Date.now();
-  const settings = await loadIntegrationSettings();
+  const [settings, saRuntime] = await Promise.all([
+    loadIntegrationSettings(),
+    params.oauthAccessToken
+      ? Promise.resolve({
+          source: "NONE" as const,
+          parsedAccount: null,
+          reusedGa4ServiceAccount: false,
+          parseError: null,
+        })
+      : resolveSearchConsoleServiceAccount(),
+  ]);
+
   const rangeSpec = getSearchConsoleDateRanges(params.range);
   const typeSpec = normalizeSearchConsoleType(params.searchType);
   const siteUrl = (params.siteUrlOverride || settings.googleSearchConsole.propertyUrl || "").trim();
 
+  const useOAuth = Boolean(params.oauthAccessToken);
+  const credentialSource: "GOOGLE_OAUTH" | "VAULT" | "ENV" | "NONE" = useOAuth
+    ? "GOOGLE_OAUTH"
+    : saRuntime.source;
+  const serviceAccountEmail = saRuntime.parsedAccount?.clientEmail || null;
+
   const config = {
     site_url: siteUrl,
     verification_tag: settings.googleSearchConsole.verificationToken || "",
-    is_verified: Boolean(siteUrl && params.oauthAccessToken),
+    is_verified: Boolean(siteUrl && (useOAuth || saRuntime.parsedAccount)),
     sitemap_url: settings.googleSearchConsole.sitemapUrl || "/sitemap.xml",
     target_country: settings.googleSearchConsole.targetCountry || "PH",
     last_synced_at: new Date().toISOString(),
@@ -420,10 +486,12 @@ export async function fetchLiveSearchConsoleData(params: {
   ): PureSearchConsoleResponse => ({
     pureGoogle: true,
     connected: false,
-    configured: Boolean(siteUrl),
+    configured: Boolean(siteUrl && (useOAuth || saRuntime.parsedAccount)),
     tokenExpired,
-    credentialSource: params.oauthAccessToken ? "GOOGLE_OAUTH" : "NONE",
-    googleAccountEmail: params.googleAccountEmail || null,
+    credentialSource,
+    googleAccountEmail: useOAuth ? params.googleAccountEmail || null : null,
+    serviceAccountEmail,
+    reusedGa4ServiceAccount: saRuntime.reusedGa4ServiceAccount,
     siteUrl,
     range: rangeSpec.key,
     rangeLabel: rangeSpec.label,
@@ -445,14 +513,36 @@ export async function fetchLiveSearchConsoleData(params: {
     warnings: [],
   });
 
-  if (!params.oauthAccessToken) {
-    return buildDisconnected("NOT_SIGNED_IN", null, false);
+  if (!useOAuth && saRuntime.parseError) {
+    return buildDisconnected("INVALID_SERVICE_ACCOUNT", saRuntime.parseError, false);
+  }
+
+  if (!useOAuth && !saRuntime.parsedAccount) {
+    return buildDisconnected("NOT_CONFIGURED", null, false);
   }
 
   if (!siteUrl) {
     return buildDisconnected(
       "NO_SITE_SELECTED",
-      "Signed in with Google, but no Search Console property is selected yet. Pick one of your verified sites from the dropdown above.",
+      useOAuth
+        ? "Signed in with Google, but no Search Console property is selected yet. Pick one of your verified sites from the dropdown or enter it manually."
+        : "Service Account JSON is saved, but no Search Console Property URL is set yet (e.g. sc-domain:thepetssitters.com or https://www.thepetssitters.com/).",
+      false
+    );
+  }
+
+  let activeAccessToken: string;
+  try {
+    activeAccessToken = useOAuth
+      ? params.oauthAccessToken!
+      : await getGoogleServiceAccountAccessToken(
+          saRuntime.parsedAccount!,
+          SEARCH_CONSOLE_READONLY_SCOPE
+        );
+  } catch (err: any) {
+    return buildDisconnected(
+      "OAUTH_ERROR",
+      err?.message || "Failed to authenticate Service Account with Google Search Console.",
       false
     );
   }
@@ -462,7 +552,7 @@ export async function fetchLiveSearchConsoleData(params: {
   const sitemapsUrl = `${SEARCH_CONSOLE_API_BASE}/sites/${encodedSite}/sitemaps`;
 
   const runQuery = (body: Record<string, unknown>) =>
-    googleApiFetch<{ rows?: any[] }>(queryUrl, params.oauthAccessToken!, {
+    googleApiFetch<{ rows?: any[] }>(queryUrl, activeAccessToken, {
       method: "POST",
       body: {
         startDate: rangeSpec.startDate,
@@ -475,23 +565,26 @@ export async function fetchLiveSearchConsoleData(params: {
   // First validate access via date-dimension series
   const dailyRes = await runQuery({ dimensions: ["date"], rowLimit: 500 });
   if (!dailyRes.ok) {
-    if (dailyRes.tokenExpired) {
+    if (dailyRes.tokenExpired && useOAuth) {
       return buildDisconnected(
         "TOKEN_EXPIRED",
         "Your Google Sign-In session expired. Click Sign in with Google to reconnect.",
         true
       );
     }
+    const actorEmail = useOAuth
+      ? params.googleAccountEmail || "your signed-in Google account"
+      : serviceAccountEmail || "your Service Account";
     const errMsg =
       dailyRes.status === 403
-        ? `Your signed-in Google account (${params.googleAccountEmail || "current user"}) does not have permission for Search Console property "${siteUrl}". Select one of your verified sites from the dropdown.`
+        ? `Permission denied for Search Console property "${siteUrl}". Add "${actorEmail}" as a user in Google Search Console → Settings → Users and permissions.`
         : dailyRes.errorMessage || "Failed to query Google Search Console API.";
     return buildDisconnected("GSC_API_ERROR", errMsg, false);
   }
 
   // Run remaining live Search Console queries in parallel
   const [prevRes, queriesRes, pagesRes, devicesRes, countriesRes, sitemapsRes] = await Promise.all([
-    googleApiFetch<{ rows?: any[] }>(queryUrl, params.oauthAccessToken, {
+    googleApiFetch<{ rows?: any[] }>(queryUrl, activeAccessToken, {
       method: "POST",
       body: {
         startDate: rangeSpec.prevStartDate,
@@ -506,7 +599,7 @@ export async function fetchLiveSearchConsoleData(params: {
     runQuery({ dimensions: ["page"], rowLimit: 25 }),
     runQuery({ dimensions: ["device"], rowLimit: 10 }),
     runQuery({ dimensions: ["country"], rowLimit: 15 }),
-    googleApiFetch<{ sitemap?: any[] }>(sitemapsUrl, params.oauthAccessToken),
+    googleApiFetch<{ sitemap?: any[] }>(sitemapsUrl, activeAccessToken),
   ]);
 
   const warnings: string[] = [];
@@ -659,8 +752,10 @@ export async function fetchLiveSearchConsoleData(params: {
     connected: true,
     configured: true,
     tokenExpired: false,
-    credentialSource: "GOOGLE_OAUTH",
-    googleAccountEmail: params.googleAccountEmail || null,
+    credentialSource,
+    googleAccountEmail: useOAuth ? params.googleAccountEmail || null : null,
+    serviceAccountEmail,
+    reusedGa4ServiceAccount: saRuntime.reusedGa4ServiceAccount,
     siteUrl,
     range: rangeSpec.key,
     rangeLabel: rangeSpec.label,

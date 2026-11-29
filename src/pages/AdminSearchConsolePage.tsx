@@ -1,20 +1,26 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowDownRight,
   ArrowUpRight,
   CheckCircle2,
+  Copy,
   ExternalLink,
+  FileJson,
   FileText,
   Globe,
+  KeyRound,
   Monitor,
   RefreshCw,
   Save,
   Search,
+  ShieldCheck,
   Sliders,
   Smartphone,
   Tablet,
   TrendingUp,
+  Unplug,
+  Upload,
 } from "lucide-react";
 import {
   Area,
@@ -66,20 +72,26 @@ export function AdminSearchConsolePage() {
     getGoogleHeaders,
     markTokenExpired,
   } = useGoogleConnect();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [dateRange, setDateRange] = useState("28d");
   const [searchType, setSearchType] = useState("WEB");
   const [activeTab, setActiveTab] = useState<SearchConsoleTab>("PERFORMANCE");
+  const [connectMode, setConnectMode] = useState<"manual" | "google-signin">("manual");
 
   const [data, setData] = useState<PureSearchConsoleResponse | null>(null);
 
-  // Settings form state
+  // Manual setup & settings form state
   const [siteUrl, setSiteUrl] = useState("");
   const [verificationTag, setVerificationTag] = useState("");
   const [sitemapUrl, setSitemapUrl] = useState("/sitemap.xml");
   const [targetCountry, setTargetCountry] = useState("PH");
+  const [serviceAccountJsonDraft, setServiceAccountJsonDraft] = useState("");
+  const [connectingManual, setConnectingManual] = useState(false);
+  const [disconnectingVault, setDisconnectingVault] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
 
   const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
@@ -89,6 +101,33 @@ export function AdminSearchConsolePage() {
       ...getGoogleHeaders(),
     };
   }, [user, getGoogleHeaders]);
+
+  const parsedDraftPreview = useMemo(() => {
+    const trimmed = serviceAccountJsonDraft.trim();
+    if (!trimmed) return null;
+    try {
+      const obj = JSON.parse(trimmed);
+      if (obj && typeof obj === "object" && obj.type === "service_account" && obj.client_email) {
+        return {
+          valid: true,
+          clientEmail: String(obj.client_email),
+          projectId: obj.project_id ? String(obj.project_id) : null,
+        };
+      }
+      return { valid: false, error: 'JSON must have "type": "service_account" and "client_email".' };
+    } catch {
+      return { valid: false, error: "Invalid JSON syntax." };
+    }
+  }, [serviceAccountJsonDraft]);
+
+  const syncFromResponse = useCallback((typed: PureSearchConsoleResponse) => {
+    if (typed.config) {
+      setSiteUrl(typed.config.site_url || "");
+      setVerificationTag(typed.config.verification_tag || "");
+      setSitemapUrl(typed.config.sitemap_url || "/sitemap.xml");
+      setTargetCountry(typed.config.target_country || "PH");
+    }
+  }, []);
 
   const fetchData = useCallback(
     async (silent = false) => {
@@ -115,12 +154,7 @@ export function AdminSearchConsolePage() {
           markTokenExpired(typed.errorMessage || undefined);
         }
         setData(typed);
-        if (typed.config) {
-          setSiteUrl(typed.config.site_url || "");
-          setVerificationTag(typed.config.verification_tag || "");
-          setSitemapUrl(typed.config.sitemap_url || "/sitemap.xml");
-          setTargetCountry(typed.config.target_country || "PH");
-        }
+        syncFromResponse(typed);
       } catch (err: any) {
         toast({
           title: "Network Error",
@@ -132,13 +166,129 @@ export function AdminSearchConsolePage() {
         setRefreshing(false);
       }
     },
-    [dateRange, getAuthHeaders, markTokenExpired, searchType, toast]
+    [dateRange, getAuthHeaders, markTokenExpired, searchType, syncFromResponse, toast]
   );
 
   useEffect(() => {
     fetchData(Boolean(data));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateRange, searchType, user, googleSignedIn, selectionVersion]);
+
+  const handleJsonFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 32 * 1024) {
+      toast({
+        title: "File Too Large",
+        description: "Google Service Account JSON key files are typically under 5 KB.",
+        type: "error",
+      });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setServiceAccountJsonDraft(typeof reader.result === "string" ? reader.result : "");
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  const handleCopyText = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast({ title: "Copied", description: `${label} copied to clipboard.`, type: "success" });
+    } catch {
+      toast({ title: "Copy Failed", description: "Select and copy manually.", type: "info" });
+    }
+  };
+
+  const handleManualConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (connectingManual) return;
+    setConnectingManual(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/v1/admin/search-console/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({
+          siteUrl: siteUrl.trim(),
+          verificationTag: verificationTag.trim(),
+          sitemapUrl: sitemapUrl.trim(),
+          targetCountry: targetCountry.trim(),
+          serviceAccountJson: serviceAccountJsonDraft.trim() || undefined,
+          range: dateRange,
+          searchType,
+        }),
+      });
+      const json = await res.json();
+      if (json.data) {
+        setData(json.data as PureSearchConsoleResponse);
+        syncFromResponse(json.data as PureSearchConsoleResponse);
+      }
+      if (!res.ok || !json.success) {
+        toast({
+          title: "Search Console Verification Failed",
+          description:
+            json.error ||
+            "Verify your Property URL and ensure the Service Account email is added in Search Console → Users and permissions.",
+          type: "error",
+        });
+        return;
+      }
+      setServiceAccountJsonDraft("");
+      setActiveTab("PERFORMANCE");
+      toast({
+        title: "Connected to Google Search Console",
+        description: `Live Search Console data verified for ${siteUrl.trim()}.`,
+        type: "success",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Connection Error",
+        description: err?.message || "Failed to connect Google Search Console.",
+        type: "error",
+      });
+    } finally {
+      setConnectingManual(false);
+    }
+  };
+
+  const handleDisconnectVault = async () => {
+    if (disconnectingVault) return;
+    setDisconnectingVault(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/v1/admin/search-console/disconnect", {
+        method: "POST",
+        headers,
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({
+          title: "Disconnect Failed",
+          description: json.error || "Could not remove stored Search Console key.",
+          type: "error",
+        });
+        return;
+      }
+      setConfirmDisconnect(false);
+      setServiceAccountJsonDraft("");
+      if (json.data) {
+        setData(json.data as PureSearchConsoleResponse);
+        syncFromResponse(json.data as PureSearchConsoleResponse);
+      }
+      toast({
+        title: "Search Console Key Removed",
+        description: "Dedicated Search Console Service Account JSON erased from Vault.",
+        type: "info",
+      });
+    } catch (err: any) {
+      toast({ title: "Network Error", description: err?.message || "Disconnect failed.", type: "error" });
+    } finally {
+      setDisconnectingVault(false);
+    }
+  };
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -178,6 +328,311 @@ export function AdminSearchConsolePage() {
   };
 
   const isLiveConnected = Boolean(data?.connected && data.summary);
+  const credentialSourceLabel =
+    data?.credentialSource === "GOOGLE_OAUTH"
+      ? "Google Sign-In"
+      : data?.credentialSource === "VAULT"
+      ? data.reusedGa4ServiceAccount
+        ? "Encrypted Vault (Shared GA4 Key)"
+        : "Encrypted Vault"
+      : data?.credentialSource === "ENV"
+      ? "Server Env"
+      : "";
+
+  const renderManualSetupGrid = () => (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Left: Step-by-step Manual Setup Guide */}
+      <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 text-slate-900">
+            <ShieldCheck className="w-4 h-4 text-teal-700" />
+            <h2 className="text-base font-bold">Manual Google Search Console Setup</h2>
+          </div>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Connect directly using your Search Console Property URL and a Google Cloud Service
+            Account JSON key stored in the AES-256-GCM Encrypted Vault. Works permanently in
+            production with zero OAuth verification popups.
+          </p>
+        </div>
+
+        {data?.errorMessage && (
+          <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-2">
+            <div className="font-semibold flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>Google Search Console API Returned an Error</span>
+            </div>
+            <p className="leading-relaxed">{data.errorMessage}</p>
+            {data.serviceAccountEmail && (
+              <div className="pt-1.5 flex items-center justify-between gap-2 border-t border-rose-200">
+                <span className="font-mono text-[11px] truncate">{data.serviceAccountEmail}</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(data.serviceAccountEmail!, "Service Account Email")}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-900 hover:underline shrink-0 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>Copy Email</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <ol className="space-y-3 text-xs text-slate-700">
+          <li className="flex gap-3">
+            <span className="w-5 h-5 rounded-md bg-slate-900 text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+              1
+            </span>
+            <div>
+              <p className="font-semibold text-slate-900">Enable Google Search Console API</p>
+              <p className="text-slate-500 mt-0.5">
+                In Google Cloud Console → APIs &amp; Services, enable{" "}
+                <strong>Google Search Console API</strong>.
+              </p>
+            </div>
+          </li>
+          <li className="flex gap-3">
+            <span className="w-5 h-5 rounded-md bg-slate-900 text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+              2
+            </span>
+            <div>
+              <p className="font-semibold text-slate-900">
+                Add Service Account Email to Search Console
+              </p>
+              <p className="text-slate-500 mt-0.5">
+                In Google Search Console → Settings → <strong>Users and permissions</strong>, add
+                your Service Account <code className="font-mono text-slate-800">client_email</code>{" "}
+                with <strong>Restricted</strong> or <strong>Full</strong> permission.
+              </p>
+            </div>
+          </li>
+          <li className="flex gap-3">
+            <span className="w-5 h-5 rounded-md bg-slate-900 text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+              3
+            </span>
+            <div>
+              <p className="font-semibold text-slate-900">Enter Your Exact Property URL</p>
+              <p className="text-slate-500 mt-0.5">
+                Use <code className="font-mono text-slate-800">sc-domain:thepetssitters.com</code>{" "}
+                for a Domain property, or{" "}
+                <code className="font-mono text-slate-800">https://www.thepetssitters.com/</code>{" "}
+                for a URL-prefix property.
+              </p>
+            </div>
+          </li>
+        </ol>
+
+        <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center gap-3 text-xs">
+          <a
+            href="https://console.cloud.google.com/apis/library/searchconsole.googleapis.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:underline"
+          >
+            <span>Enable Search Console API</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+          <span className="text-slate-300">·</span>
+          <a
+            href="https://search.google.com/search-console"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:underline"
+          >
+            <span>Open Search Console</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+      </div>
+
+      {/* Right: Manual Property + Encrypted Vault Service Account Form */}
+      <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
+        <form onSubmit={handleManualConnect} className="space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Connect &amp; Verify Search Console (Manual Vault Setup)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                You can paste a Service Account JSON here or leave it blank to reuse your saved GA4
+                Service Account JSON automatically.
+              </p>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleJsonFileUpload}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Upload .json Key</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-xs font-semibold text-slate-800">
+                Search Console Property URL <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={siteUrl}
+                onChange={(e) => setSiteUrl(e.target.value)}
+                placeholder="sc-domain:thepetssitters.com or https://www.thepetssitters.com/"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-800">
+                HTML Verification Meta Tag (Optional)
+              </label>
+              <input
+                type="text"
+                value={verificationTag}
+                onChange={(e) => setVerificationTag(e.target.value)}
+                placeholder="google-site-verification=..."
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-800">Sitemap URL</label>
+                <input
+                  type="text"
+                  value={sitemapUrl}
+                  onChange={(e) => setSitemapUrl(e.target.value)}
+                  placeholder="/sitemap.xml"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-800">Country</label>
+                <input
+                  type="text"
+                  value={targetCountry}
+                  onChange={(e) => setTargetCountry(e.target.value)}
+                  placeholder="PH"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs gap-2">
+              <label className="font-semibold text-slate-800">
+                Google Cloud Service Account JSON{" "}
+                {!data?.serviceAccountEmail && <span className="text-rose-600">*</span>}
+              </label>
+              {data?.serviceAccountEmail && (
+                <span className="font-mono text-[11px] text-emerald-700 truncate">
+                  {data.reusedGa4ServiceAccount ? "Reusing GA4 Key: " : "Saved in Vault: "}
+                  {data.serviceAccountEmail}
+                </span>
+              )}
+            </div>
+            <textarea
+              rows={6}
+              spellCheck={false}
+              autoComplete="off"
+              value={serviceAccountJsonDraft}
+              onChange={(e) => setServiceAccountJsonDraft(e.target.value)}
+              placeholder={
+                data?.serviceAccountEmail
+                  ? `Leave blank to use ${data.serviceAccountEmail}, or paste a new Service Account JSON key to override...`
+                  : '{\n  "type": "service_account",\n  "project_id": "your-gcp-project",\n  "private_key_id": "...",\n  "private_key": "-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----\\n",\n  "client_email": "search-reader@your-gcp-project.iam.gserviceaccount.com",\n  "token_uri": "https://oauth2.googleapis.com/token"\n}'
+              }
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-slate-900"
+            />
+            {parsedDraftPreview && (
+              <div
+                className={`text-xs flex items-center gap-1.5 ${
+                  parsedDraftPreview.valid ? "text-emerald-700" : "text-rose-600"
+                }`}
+              >
+                {parsedDraftPreview.valid ? (
+                  <>
+                    <FileJson className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Ready to encrypt:{" "}
+                      <strong className="font-mono">{parsedDraftPreview.clientEmail}</strong>
+                      {parsedDraftPreview.projectId ? ` (${parsedDraftPreview.projectId})` : ""}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{parsedDraftPreview.error}</span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-[11px] text-slate-500">
+              Encrypted with AES-256-GCM server-side and verified live against Search Console API.
+            </span>
+            <div className="flex items-center gap-2">
+              {data?.credentialSource === "VAULT" &&
+                !data.reusedGa4ServiceAccount &&
+                (confirmDisconnect ? (
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleDisconnectVault}
+                      disabled={disconnectingVault}
+                      className="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    >
+                      {disconnectingVault ? "Removing..." : "Confirm Disconnect"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDisconnect(false)}
+                      className="px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDisconnect(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 text-rose-700 hover:bg-rose-50 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    <Unplug className="w-3.5 h-3.5" />
+                    <span>Disconnect</span>
+                  </button>
+                ))}
+              <button
+                type="submit"
+                disabled={connectingManual || !siteUrl.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                {connectingManual ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <KeyRound className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {connectingManual ? "Verifying Live GSC..." : "Connect & Verify Search Console"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-5">
@@ -201,18 +656,26 @@ export function AdminSearchConsolePage() {
                 )}
                 <span>
                   {isLiveConnected
-                    ? `Live · ${data.siteUrl}`
-                    : googleSignedIn
-                    ? "Select a Verified Property"
+                    ? `Live · ${data.siteUrl}${credentialSourceLabel ? ` (${credentialSourceLabel})` : ""}`
                     : "Not Connected"}
                 </span>
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            100% pure live search performance, organic queries, top landing pages, device/country
-            splits, and submitted sitemaps directly from Google Search Console API.
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+            <span>
+              100% pure live search performance, organic queries, top pages, and sitemaps from
+              Google Search Console API
+            </span>
+            {(data?.googleAccountEmail || data?.serviceAccountEmail) && (
+              <>
+                <span className="text-slate-300">·</span>
+                <span className="font-mono text-slate-700">
+                  {data.googleAccountEmail || data.serviceAccountEmail}
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -254,22 +717,13 @@ export function AdminSearchConsolePage() {
         </div>
       </div>
 
-      {/* Shared Google Sign-In Bar */}
-      <GoogleSignInConnectPanel
-        mode={isLiveConnected ? "compact" : "full"}
-        focusService="search-console"
-        title="No Manual API Keys Required — Sign in with Google"
-        subtitle="Sign in once with your Google account to automatically list all your verified Search Console properties, pick your site from the dropdown, and stream 100% real Google Search impressions, clicks, CTR, queries, and sitemaps."
-        onSelectionsSaved={() => fetchData(true)}
-      />
-
       {/* Tabs */}
       <div className="bg-white border border-slate-200 rounded-xl p-1.5 flex items-center gap-1 overflow-x-auto">
         {(
           [
             { id: "PERFORMANCE", label: "Search Performance", icon: TrendingUp },
             { id: "SITEMAPS", label: "Submitted Sitemaps", icon: FileText },
-            { id: "SETTINGS", label: "Verification & Crawl Settings", icon: Sliders },
+            { id: "SETTINGS", label: "Manual Setup & Settings", icon: Sliders },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -292,84 +746,25 @@ export function AdminSearchConsolePage() {
         })}
       </div>
 
-      {/* API Error Notice */}
-      {data?.errorMessage && !isLiveConnected && activeTab !== "SETTINGS" && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
-          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold">Google Search Console API Notice</p>
-            <p className="mt-0.5 leading-relaxed">{data.errorMessage}</p>
-          </div>
-        </div>
+      {/* Compact Google Sign-In bar when signed in via OAuth */}
+      {googleSignedIn && (
+        <GoogleSignInConnectPanel
+          mode="compact"
+          focusService="search-console"
+          onSelectionsSaved={() => fetchData(true)}
+        />
       )}
 
-      {/* SETTINGS TAB (Always Accessible) */}
+      {/* SETTINGS & MANUAL SETUP TAB */}
       {activeTab === "SETTINGS" ? (
-        <form
-          onSubmit={handleSaveConfig}
-          className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
-        >
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Search Console Property &amp; Verification Meta Tag
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Selecting a site from the Google Sign-In dropdown above updates your property URL
-              automatically, or you can edit verification meta tags and sitemap paths here.
-            </p>
-          </div>
+        <div className="space-y-5">
+          {renderManualSetupGrid()}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">
-                Search Console Property URL
-              </label>
-              <input
-                type="text"
-                value={siteUrl}
-                onChange={(e) => setSiteUrl(e.target.value)}
-                placeholder="sc-domain:yourdomain.com or https://yourdomain.com/"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-slate-900"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">
-                Google Site Verification Meta Token
-              </label>
-              <input
-                type="text"
-                value={verificationTag}
-                onChange={(e) => setVerificationTag(e.target.value)}
-                placeholder="google-site-verification=..."
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-slate-900"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">Sitemap URL</label>
-              <input
-                type="text"
-                value={sitemapUrl}
-                onChange={(e) => setSitemapUrl(e.target.value)}
-                placeholder="/sitemap.xml"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-slate-900"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">Target Country</label>
-              <input
-                type="text"
-                value={targetCountry}
-                onChange={(e) => setTargetCountry(e.target.value)}
-                placeholder="PH"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-slate-900"
-              />
-            </div>
-          </div>
-
-          <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          {/* Quick Config-Only Save (Meta Verification Tag & Sitemap without changing key) */}
+          <form
+            onSubmit={handleSaveConfig}
+            className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-3"
+          >
             <div className="flex items-center gap-3 text-xs">
               <a
                 href="/sitemap.xml"
@@ -391,33 +786,70 @@ export function AdminSearchConsolePage() {
                 <ExternalLink className="w-3 h-3" />
               </a>
             </div>
-
             <button
               type="submit"
               disabled={savingConfig}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{savingConfig ? "Saving..." : "Save Settings"}</span>
+              <span>{savingConfig ? "Saving..." : "Save Meta Tag & URL Only"}</span>
             </button>
-          </div>
-        </form>
+          </form>
+        </div>
       ) : loading && !data ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 text-center text-xs text-slate-500">
           Querying official Google Search Console API...
         </div>
       ) : !isLiveConnected || !data?.summary ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-          <Search className="w-7 h-7 text-slate-300 mx-auto" />
-          <p className="text-sm font-bold text-slate-900">
-            Pure Google Search Console Data — Sign In Above to Load Live Metrics
-          </p>
-          <p className="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
-            This dashboard displays strictly verified metrics from the official Google Search
-            Console API with zero synthetic or placeholder numbers. Sign in with Google above and
-            select your verified property to view live clicks, impressions, queries, pages, and
-            sitemaps.
-          </p>
+        /* DISCONNECTED STATE: MANUAL SETUP (DEFAULT) + GOOGLE SIGN-IN SWITCHER */
+        <div className="space-y-5">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Choose How to Connect Google Search Console
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Enter your Property URL and Service Account JSON manually (works 24/7 on production
+                domains without OAuth verification), or sign in with Google.
+              </p>
+            </div>
+            <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg shrink-0">
+              <button
+                type="button"
+                onClick={() => setConnectMode("manual")}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                  connectMode === "manual"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Manual Setup (Vault)
+              </button>
+              <button
+                type="button"
+                onClick={() => setConnectMode("google-signin")}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                  connectMode === "google-signin"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Sign in with Google
+              </button>
+            </div>
+          </div>
+
+          {connectMode === "google-signin" ? (
+            <GoogleSignInConnectPanel
+              mode="full"
+              focusService="search-console"
+              title="Sign in with Google — Auto-Discover Verified Sites"
+              subtitle="Sign in with your Google account to automatically list all your verified Search Console properties and pick your site from a dropdown."
+              onSelectionsSaved={() => fetchData(true)}
+            />
+          ) : (
+            renderManualSetupGrid()
+          )}
         </div>
       ) : activeTab === "SITEMAPS" ? (
         /* SITEMAPS TAB */

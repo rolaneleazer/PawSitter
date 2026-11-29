@@ -2,7 +2,10 @@ import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Globe,
   Loader2,
   LogOut,
@@ -91,6 +94,8 @@ export function GoogleSignInConnectPanel({
     discovery,
     selections,
     error,
+    unauthorizedDomain,
+    firebaseProjectId,
     signInWithGoogle,
     signOutGoogle,
     refreshDiscovery,
@@ -98,6 +103,7 @@ export function GoogleSignInConnectPanel({
   } = useGoogleConnect();
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [selectedPropertyId, setSelectedPropertyId] = useState(selections.propertyId);
   const [selectedMeasurementId, setSelectedMeasurementId] = useState(selections.measurementId);
   const [selectedGtmId, setSelectedGtmId] = useState(selections.gtmContainerId);
@@ -212,9 +218,71 @@ export function GoogleSignInConnectPanel({
         </div>
 
         {error && (
-          <div className="mt-3 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-            <span>{error}</span>
+          <div className="mt-3 p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-2.5">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span className="leading-relaxed font-medium">{error}</span>
+            </div>
+
+            {unauthorizedDomain && (
+              <div className="pl-6 pt-2 border-t border-rose-200/80 space-y-2">
+                <p className="text-[11px] text-rose-800 leading-relaxed">
+                  <strong>Quick 10-second fix (no redeploy needed):</strong> Open Firebase
+                  Authentication → <strong>Settings</strong> → <strong>Authorized domains</strong>,
+                  click <strong>Add domain</strong>, and add{" "}
+                  <code className="px-1.5 py-0.5 rounded bg-white border border-rose-200 font-mono text-rose-950">
+                    {unauthorizedDomain}
+                  </code>
+                  {!unauthorizedDomain.startsWith("www.") && unauthorizedDomain.includes(".") && (
+                    <>
+                      {" "}
+                      (and{" "}
+                      <code className="px-1.5 py-0.5 rounded bg-white border border-rose-200 font-mono text-rose-950">
+                        www.{unauthorizedDomain}
+                      </code>
+                      )
+                    </>
+                  )}
+                  .
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(unauthorizedDomain);
+                        setCopiedDomain(true);
+                        setTimeout(() => setCopiedDomain(false), 2000);
+                      } catch {
+                        // Ignore clipboard fallback
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white hover:bg-rose-100/60 border border-rose-300 text-[11px] font-semibold text-rose-900 cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedDomain ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-700" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedDomain ? "Copied Domain" : `Copy "${unauthorizedDomain}"`}</span>
+                  </button>
+
+                  {firebaseProjectId && (
+                    <a
+                      href={`https://console.firebase.google.com/project/${encodeURIComponent(
+                        firebaseProjectId
+                      )}/authentication/settings`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-semibold whitespace-nowrap"
+                    >
+                      <span>Open Firebase Authorized Domains</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

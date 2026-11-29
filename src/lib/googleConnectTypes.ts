@@ -117,8 +117,10 @@ export interface PureSearchConsoleResponse {
   connected: boolean;
   configured: boolean;
   tokenExpired: boolean;
-  credentialSource: "GOOGLE_OAUTH" | "NONE";
+  credentialSource: "GOOGLE_OAUTH" | "VAULT" | "ENV" | "NONE";
   googleAccountEmail: string | null;
+  serviceAccountEmail?: string | null;
+  reusedGa4ServiceAccount?: boolean;
   siteUrl: string;
   range: string;
   rangeLabel: string;
