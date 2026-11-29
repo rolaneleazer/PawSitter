@@ -28,10 +28,26 @@ export interface EnvironmentSecretStatus {
   label: string;
   configured: boolean;
   maskedPreview: string | null;
+  last4: string | null;
+  activeSource: "VAULT" | "ENV" | "NONE";
+  vaultEditable: boolean;
   source: string;
   required: boolean;
   hint: string;
+  placeholder?: string;
   setupGuideUrl: string;
+  lastVerifiedAt?: string | null;
+  lastVerifyMessage?: string | null;
+  lastVerifyLatencyMs?: number | null;
+}
+
+export interface CustomVaultKeyItem {
+  secretKey: string;
+  label: string;
+  maskedPreview: string;
+  last4: string;
+  updatedBy: string | null;
+  updatedAt: string;
 }
 
 export interface ServiceHealthProbeResult {
@@ -53,7 +69,8 @@ export interface EnvironmentServiceCard {
     | "Database & Hosting"
     | "Analytics & Growth"
     | "AI & Automation"
-    | "Payments & Security";
+    | "Payments & Security"
+    | "Custom Vault";
   summary: string;
   status: ServiceConnectionStatus;
   statusLabel: string;
@@ -63,6 +80,10 @@ export interface EnvironmentServiceCard {
   canTestLive: boolean;
   testButtonLabel: string;
   setupGuideUrl: string;
+  vaultBacked: boolean;
+  connectedViaVault: boolean;
+  lastVerifiedAt?: string | null;
+  lastVerifyMessage?: string | null;
   fields: EnvironmentEditableField[];
   secrets: EnvironmentSecretStatus[];
   highlights?: Array<{ label: string; value: string }>;
@@ -90,11 +111,13 @@ export interface EnvironmentHubOverviewResponse {
     attentionCount: number;
     secretsConfiguredCount: number;
     secretsTotalCount: number;
+    vaultSecretsCount: number;
     larkMailStatus: ServiceConnectionStatus;
     larkMailLabel: string;
   };
   deploymentReadiness: DeploymentReadinessSummary;
   services: EnvironmentServiceCard[];
+  customVaultKeys: CustomVaultKeyItem[];
 }
 
 export interface LarkMailEnvelope {

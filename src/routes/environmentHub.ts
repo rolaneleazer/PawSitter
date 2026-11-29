@@ -1,7 +1,12 @@
 import { Router, type Response } from "express";
 import { AuthRequest, requireAuth, requireRole } from "../middleware/auth.ts";
 import {
+  connectAndVerifyVaultService,
+  deleteCustomVaultKey,
+  disconnectVaultService,
   getEnvironmentHubOverview,
+  saveCustomVaultKey,
+  testAllActiveServices,
   testEnvironmentService,
   updateEnvironmentServiceConfig,
 } from "../services/EnvironmentHubService.ts";
@@ -44,6 +49,42 @@ environmentHubRouter.put("/services/:serviceId", async (req: AuthRequest, res: R
   }
 });
 
+// POST /api/v1/admin/environment-hub/services/:serviceId/connect
+// Encrypts write-only Vault secrets (AES-256-GCM), saves non-secret fields, and verifies live connectivity
+environmentHubRouter.post(
+  "/services/:serviceId/connect",
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const serviceId = String(req.params.serviceId || "").trim();
+      const values =
+        req.body?.values && typeof req.body.values === "object" ? req.body.values : undefined;
+      const secrets =
+        req.body?.secrets && typeof req.body.secrets === "object" ? req.body.secrets : undefined;
+      const actor = req.user?.email || req.user?.uid || "admin";
+      const result = await connectAndVerifyVaultService(serviceId, { values, secrets }, actor);
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to connect and verify service." });
+    }
+  }
+);
+
+// POST /api/v1/admin/environment-hub/services/:serviceId/disconnect
+// Erases all Vault-stored secrets for the service
+environmentHubRouter.post(
+  "/services/:serviceId/disconnect",
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const serviceId = String(req.params.serviceId || "").trim();
+      const actor = req.user?.email || req.user?.uid || "admin";
+      const result = await disconnectVaultService(serviceId, actor);
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to disconnect service from Vault." });
+    }
+  }
+);
+
 // POST /api/v1/admin/environment-hub/services/:serviceId/test
 environmentHubRouter.post("/services/:serviceId/test", async (req: AuthRequest, res: Response) => {
   try {
@@ -54,6 +95,45 @@ environmentHubRouter.post("/services/:serviceId/test", async (req: AuthRequest, 
     res.status(400).json({ error: err?.message || "Failed to test service connection." });
   }
 });
+
+// POST /api/v1/admin/environment-hub/test-all-active
+environmentHubRouter.post("/test-all-active", async (_req: AuthRequest, res: Response) => {
+  try {
+    const result = await testAllActiveServices();
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to test active integrations." });
+  }
+});
+
+// POST /api/v1/admin/environment-hub/custom-keys
+environmentHubRouter.post("/custom-keys", async (req: AuthRequest, res: Response) => {
+  try {
+    const secretKey = String(req.body?.secretKey || "").trim();
+    const label = typeof req.body?.label === "string" ? req.body.label.trim() : undefined;
+    const plaintextValue = String(req.body?.plaintextValue || "");
+    const actor = req.user?.email || req.user?.uid || "admin";
+    const result = await saveCustomVaultKey({ secretKey, label, plaintextValue }, actor);
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "Failed to save custom Vault key." });
+  }
+});
+
+// DELETE /api/v1/admin/environment-hub/custom-keys/:secretKey
+environmentHubRouter.delete(
+  "/custom-keys/:secretKey",
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const secretKey = String(req.params.secretKey || "").trim();
+      const actor = req.user?.email || req.user?.uid || "admin";
+      const result = await deleteCustomVaultKey(secretKey, actor);
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to remove custom Vault key." });
+    }
+  }
+);
 
 // ============================================================================
 // GLOBAL LARK MAIL ROUTES (SMTP SEND + IMAP RECEIVE + LOGS)

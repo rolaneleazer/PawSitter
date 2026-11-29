@@ -55,15 +55,18 @@ import { SystemMetricsService } from "./src/services/SystemMetricsService.ts";
 import { pool, db, pglite, isDatabaseConfigured } from "./src/db/index.ts";
 import { bootstrapRemotePostgresSchema } from "./src/db/bootstrap.ts";
 import { officeAgentService } from "./src/services/OfficeAgentService.ts";
+import { refreshVaultCache } from "./src/services/EncryptedVaultService.ts";
 
 let initPromise: Promise<void> | null = null;
 
 export function ensureDbInitialized(): Promise<void> {
   if (!initPromise) {
-    initPromise = initDbTables().catch((err) => {
-      console.warn("DB initialization note:", err);
-      initPromise = null;
-    });
+    initPromise = initDbTables()
+      .then(() => refreshVaultCache().catch(() => {}))
+      .catch((err) => {
+        console.warn("DB initialization note:", err);
+        initPromise = null;
+      });
   }
   return initPromise;
 }

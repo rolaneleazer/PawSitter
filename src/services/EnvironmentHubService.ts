@@ -18,13 +18,46 @@ import {
   testLarkImapConnection,
   testLarkSmtpConnection,
 } from "./GlobalLarkMailService.ts";
+import {
+  deleteVaultSecretByKey,
+  disconnectServiceVaultSecrets,
+  isBootstrapOnlySecret,
+  listVaultMetadata,
+  recordServiceVaultVerification,
+  resolveVaultSecret,
+  saveVaultSecret,
+} from "./EncryptedVaultService.ts";
 import type {
+  CustomVaultKeyItem,
   DeploymentReadinessSummary,
   EnvironmentHubOverviewResponse,
   EnvironmentServiceCard,
   ServiceConnectionStatus,
   ServiceHealthProbeResult,
 } from "../lib/environmentHubTypes.ts";
+
+// Allow-listed secret keys per Vault-backed service
+const VAULT_ALLOWED_KEYS_BY_SERVICE: Record<string, string[]> = {
+  "lark-mail": ["SMTP_PASS", "IMAP_PASS"],
+  "stripe-payments": ["STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_WEBHOOK_SECRET"],
+  "monetization-growth": ["APIFY_API_TOKEN", "SCRAPECREATORS_API_KEY"],
+};
+
+const VAULT_SECRET_LABELS: Record<string, string> = {
+  SMTP_PASS: "Lark Mail Authorization Code",
+  IMAP_PASS: "Optional Separate IMAP Code",
+  STRIPE_SECRET_KEY: "Stripe Secret Key",
+  STRIPE_PUBLISHABLE_KEY: "Stripe Publishable Key",
+  STRIPE_WEBHOOK_SECRET: "Stripe Webhook Signing Secret",
+  APIFY_API_TOKEN: "Apify Scraping API Token",
+  SCRAPECREATORS_API_KEY: "ScrapeCreators API Key",
+};
+
+function getLast4(val: string | undefined | null): string | null {
+  if (!val || !val.trim()) return null;
+  const trimmed = val.trim();
+  return trimmed.length >= 4 ? trimmed.slice(-4) : trimmed.slice(-2);
+}
 
 // Private server secrets that must NEVER be accepted or stored through browser UI saves
 export const PROTECTED_SERVER_SECRET_KEYS = new Set<string>([
@@ -211,38 +244,56 @@ export async function testEnvironmentService(
   const nowIso = new Date().toISOString();
 
   if (serviceId === "lark-mail") {
-    const [smtpRes, imapRes] = await Promise.all([
+    const [smtpSecret, smtpRes, imapRes] = await Promise.all([
+      resolveVaultSecret("SMTP_PASS"),
       testLarkSmtpConnection(),
       testLarkImapConnection(),
     ]);
     const bothConnected = smtpRes.connected && imapRes.connected;
     const anyConnected = smtpRes.connected || imapRes.connected;
-    const hasPass = Boolean((process.env.SMTP_PASS || "").trim());
+    const hasPass = Boolean(smtpSecret.value);
+    const viaVault = smtpSecret.source === "VAULT";
 
     let status: ServiceConnectionStatus = "disconnected";
     let statusLabel = "Not Connected";
     if (bothConnected) {
       status = "connected";
-      statusLabel = "SMTP & IMAP Connected";
+      statusLabel = viaVault ? "Connected (Vault)" : "SMTP & IMAP Connected";
     } else if (anyConnected) {
       status = "warning";
-      statusLabel = smtpRes.connected ? "SMTP Connected · IMAP Issue" : "IMAP Connected · SMTP Issue";
+      statusLabel = smtpRes.connected
+        ? viaVault
+          ? "SMTP Connected (Vault) · IMAP Issue"
+          : "SMTP Connected · IMAP Issue"
+        : viaVault
+        ? "IMAP Connected (Vault) · SMTP Issue"
+        : "IMAP Connected · SMTP Issue";
     } else if (!hasPass) {
       status = "unconfigured";
-      statusLabel = "Awaiting SMTP_PASS Secret";
+      statusLabel = "Awaiting Auth Code";
     }
 
     const parts = [
       `SMTP (${smtpRes.host}:${smtpRes.port}): ${smtpRes.connected ? "OK" : smtpRes.error || smtpRes.message}`,
       `IMAP (${imapRes.host}:${imapRes.port}): ${imapRes.connected ? `OK (${imapRes.totalMessages ?? 0} msgs)` : imapRes.error || imapRes.message}`,
     ];
+    const message = parts.join(" · ");
+    const latencyMs = Date.now() - startedAt;
+
+    if (viaVault) {
+      await recordServiceVaultVerification("lark-mail", {
+        status,
+        message,
+        latencyMs,
+      }).catch(() => {});
+    }
 
     return {
       serviceId,
       status,
       statusLabel,
-      message: parts.join(" · "),
-      latencyMs: Date.now() - startedAt,
+      message,
+      latencyMs,
       checkedAt: nowIso,
       details: {
         smtpConnected: smtpRes.connected,
@@ -253,6 +304,7 @@ export async function testEnvironmentService(
         imapMessage: imapRes.connected ? imapRes.message : imapRes.error || imapRes.message,
         totalMessages: imapRes.totalMessages ?? 0,
         unseenMessages: imapRes.unseenMessages ?? 0,
+        source: smtpSecret.source,
       },
     };
   }
@@ -480,7 +532,8 @@ export async function testEnvironmentService(
         // tables will bootstrap on first chat
       }
     }
-    const mailReady = Boolean(settings.smtp.enabled && (process.env.SMTP_PASS || "").trim());
+    const smtpSecret = await resolveVaultSecret("SMTP_PASS");
+    const mailReady = Boolean(settings.smtp.enabled && smtpSecret.value);
 
     if (!settings.liveChat.enabled) {
       return {
@@ -498,8 +551,8 @@ export async function testEnvironmentService(
       statusLabel: mailReady ? "Connected & Mail Linked" : "Widget Live · Mail Pending",
       message: `Live Chat & WebSocket active (${conversations} threads · ${contacts} CRM leads). ${
         mailReady
-          ? `Alerts routed via Lark Mail (${settings.smtp.notifyToEmail}).`
-          : "Configure SMTP_PASS under Global Lark Mail to enable instant email alerts."
+          ? `Alerts routed via Global Lark Mail (${settings.smtp.notifyToEmail}).`
+          : "Save your Lark Mail Authorization Code in the Global Lark Mail Vault to enable instant email alerts."
       }`,
       latencyMs: Date.now() - startedAt,
       checkedAt: nowIso,
@@ -552,13 +605,16 @@ export async function testEnvironmentService(
   }
 
   if (serviceId === "stripe-payments") {
-    const secret = (process.env.STRIPE_SECRET_KEY || "").trim();
+    const resolved = await resolveVaultSecret("STRIPE_SECRET_KEY");
+    const secret = resolved.value;
+    const viaVault = resolved.source === "VAULT";
+
     if (!secret) {
       return {
         serviceId,
         status: "warning",
         statusLabel: "Cash-on-Service Mode",
-        message: "STRIPE_SECRET_KEY is not set. Platform is safely running in Cash-on-Service mode.",
+        message: "Stripe Secret Key is not set. Platform is safely running in Cash-on-Service mode.",
         latencyMs: Date.now() - startedAt,
         checkedAt: nowIso,
       };
@@ -566,22 +622,40 @@ export async function testEnvironmentService(
     try {
       const stripe = new Stripe(secret);
       const balance = await stripe.balance.retrieve();
-      const mode = secret.startsWith("sk_live_") ? "Live Mode" : "Test Mode";
+      const mode = secret.startsWith("sk_live_") ? "Live" : "Test";
+      const message = `Stripe API verified (${mode} Mode) · ${balance.available.length} currency ledger(s) active.`;
+      const latencyMs = Date.now() - startedAt;
+      if (viaVault) {
+        await recordServiceVaultVerification("stripe-payments", {
+          status: "connected",
+          message,
+          latencyMs,
+        }).catch(() => {});
+      }
       return {
         serviceId,
         status: "connected",
-        statusLabel: `Connected (${mode})`,
-        message: `Stripe API verified (${mode}) · ${balance.available.length} currency ledger(s) active.`,
-        latencyMs: Date.now() - startedAt,
+        statusLabel: viaVault ? `Connected (Vault · ${mode})` : `Connected (${mode} Mode)`,
+        message,
+        latencyMs,
         checkedAt: nowIso,
       };
     } catch (err: any) {
+      const message = err?.message || "Stripe API authentication failed.";
+      const latencyMs = Date.now() - startedAt;
+      if (viaVault) {
+        await recordServiceVaultVerification("stripe-payments", {
+          status: "disconnected",
+          message,
+          latencyMs,
+        }).catch(() => {});
+      }
       return {
         serviceId,
         status: "disconnected",
         statusLabel: "Invalid Stripe Key",
-        message: err?.message || "Stripe API authentication failed.",
-        latencyMs: Date.now() - startedAt,
+        message,
+        latencyMs,
         checkedAt: nowIso,
       };
     }
@@ -603,7 +677,11 @@ export async function testEnvironmentService(
   }
 
   if (serviceId === "monetization-growth") {
-    const runtimeMap = await loadRuntimeConfigMap();
+    const [runtimeMap, apifySecret, scSecret] = await Promise.all([
+      loadRuntimeConfigMap(),
+      resolveVaultSecret("APIFY_API_TOKEN"),
+      resolveVaultSecret("SCRAPECREATORS_API_KEY"),
+    ]);
     const adSenseId =
       runtimeMap.get("VITE_GOOGLE_ADSENSE_CLIENT_ID") ||
       process.env.VITE_GOOGLE_ADSENSE_CLIENT_ID ||
@@ -612,17 +690,52 @@ export async function testEnvironmentService(
       runtimeMap.get("BUY_ME_COFFEE_URL") ||
       process.env.BUY_ME_COFFEE_URL ||
       "https://buymeacoffee.com/ronelmol";
-    const apifyReady = Boolean((process.env.APIFY_API_TOKEN || "").trim());
-    const scReady = Boolean((process.env.SCRAPECREATORS_API_KEY || "").trim());
+    const apifyReady = Boolean(apifySecret.value);
+    const scReady = Boolean(scSecret.value);
+    const viaVault = apifySecret.source === "VAULT" || scSecret.source === "VAULT";
 
     const validAdSense = /^ca-pub-\d{10,}$/i.test(adSenseId.trim());
+    const message = `AdSense: ${adSenseId || "Not Set"} · Buy Me a Coffee: ${coffeeUrl} · Social Connectors: ${
+      apifyReady || scReady
+        ? viaVault
+          ? "Connected (Vault)"
+          : "API Connector Ready"
+        : "Built-in Live Web Search"
+    }.`;
+    const latencyMs = Date.now() - startedAt;
+
+    if (viaVault) {
+      await recordServiceVaultVerification("monetization-growth", {
+        status: "connected",
+        message,
+        latencyMs,
+      }).catch(() => {});
+    }
+
     return {
       serviceId,
-      status: validAdSense || coffeeUrl ? "connected" : "warning",
-      statusLabel: validAdSense ? "Configured" : "Default / Optional",
-      message: `AdSense: ${adSenseId || "Not Set"} · Buy Me a Coffee: ${coffeeUrl} · Social Connectors: ${
-        apifyReady || scReady ? "API Connector Ready" : "Built-in Live Web Search"
-      }.`,
+      status: validAdSense || coffeeUrl || apifyReady || scReady ? "connected" : "warning",
+      statusLabel: viaVault
+        ? "Connected (Vault)"
+        : validAdSense
+        ? "Configured"
+        : "Default / Optional",
+      message,
+      latencyMs,
+      checkedAt: nowIso,
+    };
+  }
+
+  if (serviceId === "custom-vault") {
+    const customEntries = await listVaultMetadata("custom-vault");
+    return {
+      serviceId,
+      status: customEntries.length > 0 ? "connected" : "unconfigured",
+      statusLabel: customEntries.length > 0 ? `Connected (Vault · ${customEntries.length})` : "Vault Ready",
+      message:
+        customEntries.length > 0
+          ? `${customEntries.length} custom encrypted key(s) stored in AES-256-GCM Integrations Vault.`
+          : "No custom third-party tokens saved yet. Add optional API keys for future modules below.",
       latencyMs: Date.now() - startedAt,
       checkedAt: nowIso,
     };
@@ -637,9 +750,28 @@ export async function testEnvironmentService(
 
 export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOverviewResponse> {
   const checkedAt = new Date().toISOString();
-  const [settings, runtimeMap] = await Promise.all([
+  const [
+    settings,
+    runtimeMap,
+    allVaultMeta,
+    smtpSecret,
+    imapSecret,
+    stripeSecret,
+    stripePubSecret,
+    stripeWebhookSecret,
+    apifySecret,
+    scrapeCreatorsSecret,
+  ] = await Promise.all([
     loadIntegrationSettings(),
     loadRuntimeConfigMap(),
+    listVaultMetadata(),
+    resolveVaultSecret("SMTP_PASS"),
+    resolveVaultSecret("IMAP_PASS"),
+    resolveVaultSecret("STRIPE_SECRET_KEY"),
+    resolveVaultSecret("STRIPE_PUBLISHABLE_KEY"),
+    resolveVaultSecret("STRIPE_WEBHOOK_SECRET"),
+    resolveVaultSecret("APIFY_API_TOKEN"),
+    resolveVaultSecret("SCRAPECREATORS_API_KEY"),
   ]);
   const readiness = getDeploymentReadiness();
 
@@ -651,12 +783,14 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
     testEnvironmentService("google-analytics"),
   ]);
 
-  // Quick live Lark Mail check when SMTP_PASS is set (or instant readiness status if missing)
-  const smtpPassReady = Boolean((process.env.SMTP_PASS || "").trim());
-  const imapPassReady = Boolean((process.env.IMAP_PASS || process.env.SMTP_PASS || "").trim());
+  // Quick live Lark Mail check when SMTP_PASS is set (Vault or Env)
+  const smtpPassReady = Boolean(smtpSecret.value);
+  const imapPassReady = Boolean(imapSecret.value || smtpSecret.value);
+  const larkViaVault = smtpSecret.source === "VAULT" || imapSecret.source === "VAULT";
+
   let larkStatus: ServiceConnectionStatus = "unconfigured";
-  let larkStatusLabel = "Awaiting SMTP_PASS Secret";
-  let larkStatusMessage = `SMTP (${settings.smtp.host}:${settings.smtp.port}) & IMAP (${settings.smtp.imapHost}:${settings.smtp.imapPort}) configured for ${settings.smtp.userEmail}. Add SMTP_PASS in Settings > Secrets to connect.`;
+  let larkStatusLabel = "Awaiting Auth Code";
+  let larkStatusMessage = `SMTP (${settings.smtp.host}:${settings.smtp.port}) & IMAP (${settings.smtp.imapHost}:${settings.smtp.imapPort}) ready for ${settings.smtp.userEmail}. Paste your Lark Authorization Code below and click Update & Verify.`;
   let larkLatencyMs = 0;
 
   if (!settings.smtp.enabled && !settings.smtp.imapEnabled) {
@@ -683,7 +817,22 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
   const geminiConfigured = Boolean(
     process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY"
   );
-  const stripeConfigured = Boolean((process.env.STRIPE_SECRET_KEY || "").trim());
+  const stripeConfigured = Boolean(stripeSecret.value);
+  const stripeViaVault =
+    stripeSecret.source === "VAULT" ||
+    stripePubSecret.source === "VAULT" ||
+    stripeWebhookSecret.source === "VAULT";
+
+  const stripePubVal =
+    stripePubSecret.value ||
+    (process.env.VITE_STRIPE_PUBLISHABLE_KEY || "").trim();
+  const stripePubSource: "VAULT" | "ENV" | "NONE" =
+    stripePubSecret.source !== "NONE"
+      ? stripePubSecret.source
+      : stripePubVal
+      ? "ENV"
+      : "NONE";
+
   const adSenseValue =
     runtimeMap.get("VITE_GOOGLE_ADSENSE_CLIENT_ID") ||
     process.env.VITE_GOOGLE_ADSENSE_CLIENT_ID ||
@@ -698,8 +847,21 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
     readiness.canonicalOrigin ||
     "";
 
+  const socialViaVault =
+    apifySecret.source === "VAULT" || scrapeCreatorsSecret.source === "VAULT";
   const dbEnvInfo = getActiveDatabaseEnvInfo();
   const supabaseSummary = getSupabaseConfigSummary();
+
+  const customVaultKeys: CustomVaultKeyItem[] = allVaultMeta
+    .filter((item) => item.serviceId === "custom-vault")
+    .map((item) => ({
+      secretKey: item.secretKey,
+      label: item.label,
+      maskedPreview: item.maskedPreview,
+      last4: item.last4,
+      updatedBy: item.updatedBy,
+      updatedAt: item.updatedAt,
+    }));
 
   const services: EnvironmentServiceCard[] = [
     {
@@ -708,7 +870,7 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       shortName: "Global Lark Mail",
       category: "Global Mail",
       summary:
-        "Global two-way email backbone for sending (SMTP SSL 465) and receiving (IMAP SSL 993) across Live Chat alerts, backoffice replies, and all future modules.",
+        "Direct encrypted SMTP SSL (port 465) & IMAP SSL (port 993) mail hub using your Lark Mail third-party Authorization Code. Encrypted AES-256-GCM in Vault.",
       status: larkStatus,
       statusLabel: larkStatusLabel,
       statusMessage: larkStatusMessage,
@@ -717,6 +879,10 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       canTestLive: true,
       testButtonLabel: "Test SMTP & IMAP",
       setupGuideUrl: "https://www.larksuite.com/hc/en-US/articles/360049067794",
+      vaultBacked: true,
+      connectedViaVault: larkViaVault && larkStatus === "connected",
+      lastVerifiedAt: smtpSecret.metadata?.lastVerifiedAt || null,
+      lastVerifyMessage: smtpSecret.metadata?.lastVerifyMessage || null,
       highlights: [
         { label: "Account", value: settings.smtp.userEmail || "Not Set" },
         { label: "SMTP", value: `${settings.smtp.host}:${settings.smtp.port}` },
@@ -728,7 +894,8 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
           label: "Enable Global SMTP Sending",
           type: "boolean",
           value: settings.smtp.enabled,
-          helperText: "Allows Live Chat alerts, backoffice email replies, and future modules to send email via Lark.",
+          helperText:
+            "Allows Live Chat alerts, backoffice email replies, and future modules to send email via Lark.",
         },
         {
           key: "imapEnabled",
@@ -739,7 +906,7 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
         },
         {
           key: "userEmail",
-          label: "Lark Mail Account Address",
+          label: "Lark Email Address",
           type: "email",
           value: settings.smtp.userEmail,
           placeholder: "info@git-stack.org",
@@ -763,7 +930,7 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
         },
         {
           key: "host",
-          label: "Sending Server (SMTP Host)",
+          label: "Sending Server (SMTP)",
           type: "text",
           value: settings.smtp.host,
           placeholder: "smtp.larksuite.com",
@@ -771,7 +938,7 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
         },
         {
           key: "port",
-          label: "SMTP Port",
+          label: "SMTP Port (SSL)",
           type: "number",
           value: settings.smtp.port,
           placeholder: "465",
@@ -785,7 +952,7 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
         },
         {
           key: "imapHost",
-          label: "Receiving Server (IMAP Host)",
+          label: "Receiving Server (IMAP)",
           type: "text",
           value: settings.smtp.imapHost,
           placeholder: "imap.larksuite.com",
@@ -793,7 +960,7 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
         },
         {
           key: "imapPort",
-          label: "IMAP Port",
+          label: "IMAP Port (SSL)",
           type: "number",
           value: settings.smtp.imapPort,
           placeholder: "993",
@@ -828,26 +995,53 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       secrets: [
         {
           key: "SMTP_PASS",
-          label: "Lark Mail Authorization Code",
+          label: "Third-Party Authorization Code",
           configured: smtpPassReady,
-          maskedPreview: maskSecretValue(process.env.SMTP_PASS, 2),
-          source: "Settings > Secrets / Vercel Env",
+          maskedPreview: smtpSecret.last4 ? `••••${smtpSecret.last4}` : null,
+          last4: smtpSecret.last4,
+          activeSource: smtpSecret.source,
+          vaultEditable: true,
+          source:
+            smtpSecret.source === "VAULT"
+              ? "Encrypted Vault (AES-256-GCM)"
+              : smtpSecret.source === "ENV"
+              ? "Server Environment Fallback"
+              : "Not Connected",
           required: true,
-          hint: "Paste your Lark Mail third-party client Authorization Code into Settings > Secrets as SMTP_PASS. Used automatically for both SMTP sending and IMAP receiving.",
+          placeholder: smtpSecret.last4
+            ? `Saved (••••${smtpSecret.last4}) — paste new code to rotate`
+            : "Paste Lark Mail Authorization Code...",
+          hint: "Stored AES-256-GCM encrypted in PostgreSQL and never exposed back to the browser. Shared automatically across SMTP sending and IMAP receiving.",
           setupGuideUrl: "https://www.larksuite.com/hc/en-US/articles/360049067794",
+          lastVerifiedAt: smtpSecret.metadata?.lastVerifiedAt || null,
+          lastVerifyMessage: smtpSecret.metadata?.lastVerifyMessage || null,
+          lastVerifyLatencyMs: smtpSecret.metadata?.lastVerifyLatencyMs ?? null,
         },
         {
           key: "IMAP_PASS",
           label: "Optional Separate IMAP Code",
           configured: imapPassReady,
-          maskedPreview: process.env.IMAP_PASS
-            ? maskSecretValue(process.env.IMAP_PASS, 2)
+          maskedPreview: imapSecret.last4
+            ? `••••${imapSecret.last4}`
             : smtpPassReady
             ? "Inheriting SMTP_PASS"
             : null,
-          source: "Settings > Secrets (Optional)",
+          last4: imapSecret.last4,
+          activeSource: imapSecret.source,
+          vaultEditable: true,
+          source:
+            imapSecret.source === "VAULT"
+              ? "Encrypted Vault (AES-256-GCM)"
+              : imapSecret.source === "ENV"
+              ? "Server Environment Fallback"
+              : smtpPassReady
+              ? "Inherits SMTP_PASS"
+              : "Optional",
           required: false,
-          hint: "Leave unset to automatically reuse SMTP_PASS for Lark IMAP port 993.",
+          placeholder: imapSecret.last4
+            ? `Saved (••••${imapSecret.last4}) — leave blank to keep`
+            : "Optional — leave blank to reuse SMTP code",
+          hint: "Leave blank to automatically reuse your Lark Authorization Code for IMAP port 993.",
           setupGuideUrl: "https://www.larksuite.com/hc/en-US/articles/360049067794",
         },
       ],
@@ -858,7 +1052,7 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       shortName: "PostgreSQL / Supabase",
       category: "Database & Hosting",
       summary:
-        "Primary relational data store for bookings, sitters, CRM leads, Live Chat transcripts, and audit trails.",
+        "Primary relational data store for bookings, sitters, CRM leads, Live Chat transcripts, and the Encrypted Integrations Vault.",
       status: dbProbe.status,
       statusLabel: dbProbe.statusLabel,
       statusMessage: dbProbe.message,
@@ -867,6 +1061,8 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       canTestLive: true,
       testButtonLabel: "Test Database & Schema",
       setupGuideUrl: "https://supabase.com/docs/guides/database/connecting-to-postgres",
+      vaultBacked: false,
+      connectedViaVault: false,
       highlights: [
         {
           label: "Mode",
@@ -887,9 +1083,12 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
           label: "PostgreSQL Connection URI (or POSTGRES_URL)",
           configured: Boolean(dbEnvInfo),
           maskedPreview: maskSecretValue(dbEnvInfo?.value, 8),
-          source: dbEnvInfo ? `Active via ${dbEnvInfo.key}` : "Local PGlite Fallback",
+          last4: getLast4(dbEnvInfo?.value),
+          activeSource: dbEnvInfo ? "ENV" : "NONE",
+          vaultEditable: false,
+          source: dbEnvInfo ? `Server Bootstrap (${dbEnvInfo.key})` : "Local PGlite Fallback",
           required: true,
-          hint: "On Vercel, link Supabase via Marketplace Storage (auto-injects POSTGRES_URL) or paste your port 6543 Transaction Pooler URI.",
+          hint: "Bootstrap infrastructure key — must stay in server environment so the app can connect to PostgreSQL and unlock the Vault.",
           setupGuideUrl: "https://supabase.com/docs/guides/database/connecting-to-postgres",
         },
         {
@@ -897,7 +1096,10 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
           label: "Supabase Project URL & SDK Keys",
           configured: isSupabaseSdkConfigured(),
           maskedPreview: supabaseSummary.urlPreview || null,
-          source: "Vercel Supabase Marketplace",
+          last4: getLast4(supabaseSummary.urlPreview),
+          activeSource: isSupabaseSdkConfigured() ? "ENV" : "NONE",
+          vaultEditable: false,
+          source: "Server Bootstrap / Vercel Marketplace",
           required: false,
           hint: "Automatically injected when connecting Supabase through Vercel Optional Integrations.",
           setupGuideUrl: "https://vercel.com/marketplace/supabase",
@@ -919,6 +1121,8 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       canTestLive: true,
       testButtonLabel: "Verify GA4 & Events",
       setupGuideUrl: "https://analytics.google.com",
+      vaultBacked: false,
+      connectedViaVault: false,
       highlights: [
         { label: "Measurement ID", value: settings.googleAnalytics.measurementId || "Not Set" },
         { label: "GTM", value: settings.googleAnalytics.gtmContainerId || "None" },
@@ -977,6 +1181,8 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       canTestLive: true,
       testButtonLabel: "Probe Property & Sitemap",
       setupGuideUrl: "https://search.google.com/search-console",
+      vaultBacked: false,
+      connectedViaVault: false,
       highlights: [
         { label: "Property", value: settings.googleSearchConsole.propertyUrl || "Not Set" },
         { label: "Country", value: settings.googleSearchConsole.targetCountry || "PH" },
@@ -1029,6 +1235,8 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       canTestLive: true,
       testButtonLabel: "Test Trends RSS Feed",
       setupGuideUrl: "https://trends.google.com",
+      vaultBacked: false,
+      connectedViaVault: false,
       highlights: [
         { label: "Default Region", value: settings.googleTrends.defaultGeo },
         { label: "Keywords", value: `${settings.googleTrends.trackedKeywords.length} tracked` },
@@ -1068,6 +1276,8 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       canTestLive: true,
       testButtonLabel: "Check Chat & CRM Link",
       setupGuideUrl: "/admin/live-inbox",
+      vaultBacked: false,
+      connectedViaVault: false,
       highlights: [
         { label: "Widget", value: settings.liveChat.enabled ? "Visible" : "Paused" },
         { label: "CRM Sync", value: "Auto-Create Lead" },
@@ -1113,12 +1323,14 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       statusLabel: geminiConfigured ? "Key Configured" : "Missing Key",
       statusMessage: geminiConfigured
         ? "GEMINI_API_KEY detected in server environment. Click Test Gemini API to run a live model ping."
-        : "Add GEMINI_API_KEY in Settings > Secrets to unlock live AI features.",
+        : "Set GEMINI_API_KEY in server environment secrets to unlock live AI features.",
       latencyMs: 0,
       checkedAt,
       canTestLive: true,
       testButtonLabel: "Test Gemini API",
       setupGuideUrl: "https://aistudio.google.com/app/apikey",
+      vaultBacked: false,
+      connectedViaVault: false,
       highlights: [{ label: "Default Model", value: "gemini-4-hydrogen" }],
       fields: [],
       secrets: [
@@ -1127,9 +1339,12 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
           label: "Google Gemini API Key",
           configured: geminiConfigured,
           maskedPreview: maskSecretValue(process.env.GEMINI_API_KEY),
-          source: "Settings > Secrets / Vercel Env",
+          last4: getLast4(process.env.GEMINI_API_KEY),
+          activeSource: geminiConfigured ? "ENV" : "NONE",
+          vaultEditable: false,
+          source: "Server Environment Secret",
           required: true,
-          hint: "Generate an API key from Google AI Studio and add it to Settings > Secrets.",
+          hint: "Core AI bootstrap key managed via server environment variables.",
           setupGuideUrl: "https://aistudio.google.com/app/apikey",
         },
       ],
@@ -1140,25 +1355,38 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       shortName: "Stripe Escrow",
       category: "Payments & Security",
       summary:
-        "Handles card authorization, escrow capture, and booking payout releases—or falls back seamlessly to Cash-on-Service when unset.",
+        "Handles card authorization, escrow capture, and booking payout releases—configure directly in your Encrypted Vault or leave empty for Cash-on-Service mode.",
       status: stripeConfigured ? "connected" : "warning",
-      statusLabel: stripeConfigured ? "Stripe Key Ready" : "Cash-on-Service Mode",
+      statusLabel: stripeConfigured
+        ? stripeViaVault
+          ? "Connected (Vault)"
+          : "Stripe Key Ready"
+        : "Cash-on-Service Mode",
       statusMessage: stripeConfigured
-        ? "Stripe secret key is present. Click Test Stripe API to validate account access."
-        : "Running in Cash-on-Service mode. Add Stripe keys in server secrets whenever ready for card escrow.",
-      latencyMs: 0,
+        ? stripeSecret.metadata?.lastVerifyMessage ||
+          `Stripe secret key is active (${stripeViaVault ? "Encrypted Vault" : "Server Env"}). Click Update & Verify or Test Stripe API to validate.`
+        : "Running in Cash-on-Service mode. Paste your Stripe keys directly into the Encrypted Vault whenever ready for card escrow.",
+      latencyMs: stripeSecret.metadata?.lastVerifyLatencyMs ?? 0,
       checkedAt,
       canTestLive: true,
       testButtonLabel: "Test Stripe API",
       setupGuideUrl: "https://dashboard.stripe.com/apikeys",
+      vaultBacked: true,
+      connectedViaVault: stripeViaVault && stripeConfigured,
+      lastVerifiedAt: stripeSecret.metadata?.lastVerifiedAt || null,
+      lastVerifyMessage: stripeSecret.metadata?.lastVerifyMessage || null,
       highlights: [
         {
           label: "Mode",
           value: stripeConfigured
-            ? process.env.STRIPE_SECRET_KEY?.startsWith("sk_live_")
+            ? stripeSecret.value.startsWith("sk_live_")
               ? "Live"
               : "Test"
             : "Cash-on-Service",
+        },
+        {
+          label: "Source",
+          value: stripeViaVault ? "Vault" : stripeConfigured ? "Env" : "None",
         },
       ],
       fields: [],
@@ -1167,33 +1395,65 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
           key: "STRIPE_SECRET_KEY",
           label: "Stripe Secret Key",
           configured: stripeConfigured,
-          maskedPreview: maskSecretValue(process.env.STRIPE_SECRET_KEY),
-          source: "Settings > Secrets / Vercel Env",
+          maskedPreview: stripeSecret.last4 ? `••••${stripeSecret.last4}` : null,
+          last4: stripeSecret.last4,
+          activeSource: stripeSecret.source,
+          vaultEditable: true,
+          source:
+            stripeSecret.source === "VAULT"
+              ? "Encrypted Vault (AES-256-GCM)"
+              : stripeSecret.source === "ENV"
+              ? "Server Environment Fallback"
+              : "Not Connected",
           required: false,
-          hint: "Starts with sk_test_ or sk_live_. Leave blank to operate in Cash-on-Service mode.",
+          placeholder: stripeSecret.last4
+            ? `Saved (••••${stripeSecret.last4}) — paste new key to rotate`
+            : "sk_test_... or sk_live_...",
+          hint: "Starts with sk_test_ or sk_live_. Encrypted server-side in PostgreSQL; leave disconnected to operate in Cash-on-Service mode.",
           setupGuideUrl: "https://dashboard.stripe.com/apikeys",
+          lastVerifiedAt: stripeSecret.metadata?.lastVerifiedAt || null,
+          lastVerifyMessage: stripeSecret.metadata?.lastVerifyMessage || null,
+          lastVerifyLatencyMs: stripeSecret.metadata?.lastVerifyLatencyMs ?? null,
         },
         {
           key: "STRIPE_PUBLISHABLE_KEY",
           label: "Stripe Publishable Key",
-          configured: Boolean(
-            process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY
-          ),
-          maskedPreview: maskSecretValue(
-            process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY
-          ),
-          source: "Vercel Env",
+          configured: Boolean(stripePubVal),
+          maskedPreview: getLast4(stripePubVal) ? `••••${getLast4(stripePubVal)}` : null,
+          last4: getLast4(stripePubVal),
+          activeSource: stripePubSource,
+          vaultEditable: true,
+          source:
+            stripePubSource === "VAULT"
+              ? "Encrypted Vault (AES-256-GCM)"
+              : stripePubSource === "ENV"
+              ? "Server Environment Fallback"
+              : "Optional",
           required: false,
+          placeholder: getLast4(stripePubVal)
+            ? `Saved (••••${getLast4(stripePubVal)}) — paste new key to rotate`
+            : "pk_test_... or pk_live_...",
           hint: "Client tokenization key (pk_test_ or pk_live_).",
           setupGuideUrl: "https://dashboard.stripe.com/apikeys",
         },
         {
           key: "STRIPE_WEBHOOK_SECRET",
           label: "Stripe Webhook Signing Secret",
-          configured: Boolean((process.env.STRIPE_WEBHOOK_SECRET || "").trim()),
-          maskedPreview: maskSecretValue(process.env.STRIPE_WEBHOOK_SECRET),
-          source: "Settings > Secrets / Vercel Env",
+          configured: Boolean(stripeWebhookSecret.value),
+          maskedPreview: stripeWebhookSecret.last4 ? `••••${stripeWebhookSecret.last4}` : null,
+          last4: stripeWebhookSecret.last4,
+          activeSource: stripeWebhookSecret.source,
+          vaultEditable: true,
+          source:
+            stripeWebhookSecret.source === "VAULT"
+              ? "Encrypted Vault (AES-256-GCM)"
+              : stripeWebhookSecret.source === "ENV"
+              ? "Server Environment Fallback"
+              : "Optional",
           required: false,
+          placeholder: stripeWebhookSecret.last4
+            ? `Saved (••••${stripeWebhookSecret.last4}) — paste new secret to rotate`
+            : "whsec_...",
           hint: "Starts with whsec_... used to verify /api/stripe/webhook events.",
           setupGuideUrl: "https://dashboard.stripe.com/webhooks",
         },
@@ -1210,12 +1470,14 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       statusLabel: readiness.jwtSecretConfigured ? "Hardened" : "Dev JWT Fallback",
       statusMessage: readiness.jwtSecretConfigured
         ? `Canonical origin (${appUrlValue || "auto-detected"}), custom JWT_SECRET, Firebase Auth, and 4 Krawl honeypot traps active.`
-        : "Using development JWT fallback. Generate a strong JWT_SECRET and add it to Vercel Environment Variables before production.",
+        : "Using development JWT fallback. Generate a strong JWT_SECRET and add it to server environment variables before production.",
       latencyMs: 0,
       checkedAt,
       canTestLive: true,
       testButtonLabel: "Verify Security Posture",
       setupGuideUrl: "https://vercel.com/docs/projects/environment-variables",
+      vaultBacked: false,
+      connectedViaVault: false,
       highlights: [
         { label: "Runtime", value: readiness.runtime },
         { label: "Krawl Traps", value: "4 Active" },
@@ -1238,9 +1500,12 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
           maskedPreview: readiness.jwtSecretConfigured
             ? maskSecretValue(process.env.JWT_SECRET)
             : "Dev fallback active",
-          source: "Settings > Secrets / Vercel Env",
+          last4: readiness.jwtSecretConfigured ? getLast4(process.env.JWT_SECRET) : null,
+          activeSource: readiness.jwtSecretConfigured ? "ENV" : "NONE",
+          vaultEditable: false,
+          source: "Server Bootstrap Secret",
           required: true,
-          hint: "Generate a 64-character hex string and add it to Vercel Environment Variables.",
+          hint: "Core bootstrap secret used to sign sessions and derive Vault encryption key. Must stay in server env.",
           setupGuideUrl: "https://vercel.com/docs/projects/environment-variables",
         },
         {
@@ -1248,6 +1513,9 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
           label: "Firebase Auth Project",
           configured: true,
           maskedPreview: process.env.FIREBASE_PROJECT_ID || "ai-studio-pawshield-••••••••",
+          last4: getLast4(process.env.FIREBASE_PROJECT_ID || "pawshield"),
+          activeSource: "ENV",
+          vaultEditable: false,
           source: "firebase-applet-config.json",
           required: true,
           hint: "Add your production domain under Firebase Console → Authentication → Settings → Authorized domains.",
@@ -1261,22 +1529,42 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       shortName: "AdSense & Social APIs",
       category: "Analytics & Growth",
       summary:
-        "Manages Google AdSense publisher ID for ads.txt, Buy Me a Coffee support URL, and optional Social Growth scraping connectors.",
-      status: adSenseValue || coffeeUrlValue ? "connected" : "warning",
-      statusLabel: adSenseValue ? "Configured" : "Default Config",
-      statusMessage: `AdSense Publisher: ${adSenseValue || "Not Set"} · Support Link: ${coffeeUrlValue}.`,
+        "Manages Google AdSense publisher ID, Buy Me a Coffee link, and Vault-encrypted optional Social Growth scraping tokens.",
+      status: adSenseValue || coffeeUrlValue || socialViaVault ? "connected" : "warning",
+      statusLabel: socialViaVault
+        ? "Connected (Vault)"
+        : adSenseValue
+        ? "Configured"
+        : "Default Config",
+      statusMessage: `AdSense Publisher: ${adSenseValue || "Not Set"} · Support Link: ${coffeeUrlValue} · Social Tokens: ${
+        apifySecret.value || scrapeCreatorsSecret.value
+          ? socialViaVault
+            ? "Connected (Vault)"
+            : "Connected (Env)"
+          : "Built-in Web Search"
+      }.`,
       latencyMs: 0,
       checkedAt,
       canTestLive: true,
       testButtonLabel: "Verify Config",
       setupGuideUrl: "https://www.google.com/adsense",
+      vaultBacked: true,
+      connectedViaVault: socialViaVault,
+      lastVerifiedAt:
+        apifySecret.metadata?.lastVerifiedAt || scrapeCreatorsSecret.metadata?.lastVerifiedAt || null,
+      lastVerifyMessage:
+        apifySecret.metadata?.lastVerifyMessage ||
+        scrapeCreatorsSecret.metadata?.lastVerifyMessage ||
+        null,
       highlights: [
         { label: "AdSense", value: adSenseValue || "Optional" },
         {
           label: "Scraping APIs",
           value:
-            process.env.APIFY_API_TOKEN || process.env.SCRAPECREATORS_API_KEY
-              ? "Connected"
+            apifySecret.value || scrapeCreatorsSecret.value
+              ? socialViaVault
+                ? "Vault Active"
+                : "Env Active"
               : "Built-in Web",
         },
       ],
@@ -1302,24 +1590,76 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
         {
           key: "APIFY_API_TOKEN",
           label: "Apify Scraping API Token (Optional)",
-          configured: Boolean((process.env.APIFY_API_TOKEN || "").trim()),
-          maskedPreview: maskSecretValue(process.env.APIFY_API_TOKEN),
-          source: "Settings > Secrets",
+          configured: Boolean(apifySecret.value),
+          maskedPreview: apifySecret.last4 ? `••••${apifySecret.last4}` : null,
+          last4: apifySecret.last4,
+          activeSource: apifySecret.source,
+          vaultEditable: true,
+          source:
+            apifySecret.source === "VAULT"
+              ? "Encrypted Vault (AES-256-GCM)"
+              : apifySecret.source === "ENV"
+              ? "Server Environment Fallback"
+              : "Optional",
           required: false,
+          placeholder: apifySecret.last4
+            ? `Saved (••••${apifySecret.last4}) — paste new token to rotate`
+            : "apify_api_...",
           hint: "Optional deeper social scraper connector for Social Growth Studio.",
           setupGuideUrl: "https://console.apify.com/account/integrations",
         },
         {
           key: "SCRAPECREATORS_API_KEY",
           label: "ScrapeCreators API Key (Optional)",
-          configured: Boolean((process.env.SCRAPECREATORS_API_KEY || "").trim()),
-          maskedPreview: maskSecretValue(process.env.SCRAPECREATORS_API_KEY),
-          source: "Settings > Secrets",
+          configured: Boolean(scrapeCreatorsSecret.value),
+          maskedPreview: scrapeCreatorsSecret.last4 ? `••••${scrapeCreatorsSecret.last4}` : null,
+          last4: scrapeCreatorsSecret.last4,
+          activeSource: scrapeCreatorsSecret.source,
+          vaultEditable: true,
+          source:
+            scrapeCreatorsSecret.source === "VAULT"
+              ? "Encrypted Vault (AES-256-GCM)"
+              : scrapeCreatorsSecret.source === "ENV"
+              ? "Server Environment Fallback"
+              : "Optional",
           required: false,
+          placeholder: scrapeCreatorsSecret.last4
+            ? `Saved (••••${scrapeCreatorsSecret.last4}) — paste new key to rotate`
+            : "sc_live_...",
           hint: "Optional TikTok/Instagram connector for Social Growth Studio.",
           setupGuideUrl: "https://scrapecreators.com",
         },
       ],
+    },
+    {
+      id: "custom-vault",
+      name: "Custom Integrations Vault Keys",
+      shortName: "Custom Vault Keys",
+      category: "Custom Vault",
+      summary:
+        "Store, rotate, or revoke optional third-party API tokens (e.g., Apollo, Cloudflare, GitHub, Twilio, Slack) encrypted AES-256-GCM inside PostgreSQL for any future module.",
+      status: customVaultKeys.length > 0 ? "connected" : "unconfigured",
+      statusLabel:
+        customVaultKeys.length > 0
+          ? `Connected (Vault · ${customVaultKeys.length})`
+          : "Vault Ready",
+      statusMessage:
+        customVaultKeys.length > 0
+          ? `${customVaultKeys.length} custom encrypted key(s) saved in PostgreSQL Vault and ready for server modules via resolveVaultSecret().`
+          : "Add any custom third-party API token below without touching Vercel or external dashboards.",
+      latencyMs: 0,
+      checkedAt,
+      canTestLive: true,
+      testButtonLabel: "Verify Custom Vault",
+      setupGuideUrl: "/admin/environment?service=custom-vault",
+      vaultBacked: true,
+      connectedViaVault: customVaultKeys.length > 0,
+      highlights: [
+        { label: "Stored Keys", value: String(customVaultKeys.length) },
+        { label: "Cipher", value: "AES-256-GCM" },
+      ],
+      fields: [],
+      secrets: [],
     },
   ];
 
@@ -1336,11 +1676,13 @@ export async function getEnvironmentHubOverview(): Promise<EnvironmentHubOvervie
       attentionCount: services.filter((s) => s.status !== "connected").length,
       secretsConfiguredCount: secretsArray.filter((s) => s.configured).length,
       secretsTotalCount: secretsArray.length,
+      vaultSecretsCount: allVaultMeta.length,
       larkMailStatus: larkStatus,
       larkMailLabel: larkStatusLabel,
     },
     deploymentReadiness: readiness,
     services,
+    customVaultKeys,
   };
 }
 
@@ -1575,4 +1917,168 @@ export async function updateEnvironmentServiceConfig(
   }
 
   return getEnvironmentHubOverview();
+}
+
+// ============================================================================
+// ENCRYPTED INTEGRATIONS VAULT OPERATIONS (CONNECT, VERIFY, DISCONNECT, CUSTOM)
+// ============================================================================
+
+export async function connectAndVerifyVaultService(
+  serviceId: string,
+  payload: {
+    values?: Record<string, unknown>;
+    secrets?: Record<string, string>;
+  },
+  actor: string
+): Promise<{
+  probe: ServiceHealthProbeResult;
+  overview: EnvironmentHubOverviewResponse;
+  savedSecretKeys: string[];
+}> {
+  const allowedSecrets = VAULT_ALLOWED_KEYS_BY_SERVICE[serviceId];
+  if (!allowedSecrets) {
+    throw new Error(
+      `Service "${serviceId}" does not support browser-side Encrypted Vault credentials.`
+    );
+  }
+
+  // 1. Save any non-secret configuration fields first (e.g., Lark email, SMTP/IMAP host & port)
+  if (payload.values && typeof payload.values === "object") {
+    const cleanValues: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(payload.values)) {
+      if (!isProtectedSecretKey(k)) {
+        cleanValues[k] = v;
+      }
+    }
+    if (Object.keys(cleanValues).length > 0 && serviceId !== "stripe-payments") {
+      await updateEnvironmentServiceConfig(serviceId, cleanValues, actor);
+    }
+  }
+
+  // 2. Encrypt & persist any newly entered write-only secrets into PostgreSQL Vault
+  const savedSecretKeys: string[] = [];
+  if (payload.secrets && typeof payload.secrets === "object") {
+    for (const [rawKey, rawVal] of Object.entries(payload.secrets)) {
+      const secretKey = rawKey.trim().toUpperCase();
+      if (typeof rawVal !== "string" || !rawVal.trim()) {
+        continue; // Blank input means keep existing rotated secret
+      }
+      if (!allowedSecrets.includes(secretKey) || isBootstrapOnlySecret(secretKey)) {
+        throw new Error(`Key "${secretKey}" is not permitted for Vault service "${serviceId}".`);
+      }
+      await saveVaultSecret({
+        secretKey,
+        serviceId,
+        label: VAULT_SECRET_LABELS[secretKey] || secretKey,
+        plaintextValue: rawVal.trim(),
+        actor,
+      });
+      savedSecretKeys.push(secretKey);
+    }
+  }
+
+  // 3. Run immediate live handshake probe & persist verification metadata
+  const probe = await testEnvironmentService(serviceId);
+  await recordServiceVaultVerification(serviceId, {
+    status: probe.status,
+    message: probe.message,
+    latencyMs: probe.latencyMs,
+  }).catch(() => {});
+
+  const overview = await getEnvironmentHubOverview();
+  return { probe, overview, savedSecretKeys };
+}
+
+export async function disconnectVaultService(
+  serviceId: string,
+  actor: string
+): Promise<{
+  removedKeys: string[];
+  overview: EnvironmentHubOverviewResponse;
+}> {
+  if (!VAULT_ALLOWED_KEYS_BY_SERVICE[serviceId] && serviceId !== "custom-vault") {
+    throw new Error(`Service "${serviceId}" is not managed by the Encrypted Vault.`);
+  }
+  const { removedKeys } = await disconnectServiceVaultSecrets(serviceId, actor);
+  const overview = await getEnvironmentHubOverview();
+  return { removedKeys, overview };
+}
+
+export async function testAllActiveServices(): Promise<{
+  results: ServiceHealthProbeResult[];
+  overview: EnvironmentHubOverviewResponse;
+}> {
+  const serviceIds = [
+    "lark-mail",
+    "database",
+    "google-analytics",
+    "google-search-console",
+    "google-trends",
+    "live-chat",
+    "gemini-ai",
+    "stripe-payments",
+    "platform-host",
+    "monetization-growth",
+    "custom-vault",
+  ];
+
+  const settled = await Promise.allSettled(serviceIds.map((id) => testEnvironmentService(id)));
+  const results: ServiceHealthProbeResult[] = settled.map((item, idx) => {
+    if (item.status === "fulfilled") return item.value;
+    return {
+      serviceId: serviceIds[idx],
+      status: "disconnected",
+      statusLabel: "Probe Error",
+      message: item.reason?.message || "Connection probe failed.",
+      latencyMs: 0,
+      checkedAt: new Date().toISOString(),
+    };
+  });
+
+  const overview = await getEnvironmentHubOverview();
+  return { results, overview };
+}
+
+export async function saveCustomVaultKey(
+  params: { secretKey: string; label?: string; plaintextValue: string },
+  actor: string
+): Promise<{
+  saved: CustomVaultKeyItem;
+  overview: EnvironmentHubOverviewResponse;
+}> {
+  const meta = await saveVaultSecret({
+    secretKey: params.secretKey,
+    serviceId: "custom-vault",
+    label: params.label || params.secretKey,
+    plaintextValue: params.plaintextValue,
+    actor,
+  });
+  const overview = await getEnvironmentHubOverview();
+  return {
+    saved: {
+      secretKey: meta.secretKey,
+      label: meta.label,
+      maskedPreview: meta.maskedPreview,
+      last4: meta.last4,
+      updatedBy: meta.updatedBy,
+      updatedAt: meta.updatedAt,
+    },
+    overview,
+  };
+}
+
+export async function deleteCustomVaultKey(
+  secretKey: string,
+  actor: string
+): Promise<{
+  deleted: boolean;
+  overview: EnvironmentHubOverviewResponse;
+}> {
+  const normalized = secretKey.trim().toUpperCase();
+  if (isBootstrapOnlySecret(normalized)) {
+    throw new Error(`Bootstrap key "${normalized}" cannot be modified from the Vault.`);
+  }
+  const deleted = await deleteVaultSecretByKey(normalized, actor);
+  const overview = await getEnvironmentHubOverview();
+  return { deleted, overview };
 }

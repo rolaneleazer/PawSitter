@@ -443,5 +443,22 @@ export async function bootstrapRemotePostgresSchema(pool: PoolAdapter | any): Pr
       "error_message" text,
       "created_at" timestamp DEFAULT now()
     );
+
+    CREATE TABLE IF NOT EXISTS "encrypted_integrations_vault" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "secret_key" text NOT NULL UNIQUE,
+      "service_id" text NOT NULL,
+      "label" text NOT NULL DEFAULT '',
+      "ciphertext_b64" text NOT NULL,
+      "iv_b64" text NOT NULL,
+      "auth_tag_b64" text NOT NULL,
+      "last4" text NOT NULL DEFAULT '',
+      "last_verified_at" timestamp,
+      "last_verify_status" text,
+      "last_verify_message" text,
+      "last_verify_latency_ms" integer,
+      "updated_by" text,
+      "updated_at" timestamp DEFAULT now()
+    );
   `);
 }

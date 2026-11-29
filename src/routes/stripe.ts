@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { getStripe } from "../lib/stripe.ts";
+import { resolveVaultSecret } from "../services/EncryptedVaultService.ts";
 import { db } from "../db/index.ts";
 import { bookings, payments } from "../db/schema.ts";
 import { eq } from "drizzle-orm";
@@ -8,7 +9,7 @@ export const stripeWebhookRouter = Router();
 
 stripeWebhookRouter.post("/", async (req: Request, res: Response) => {
   const sig = req.headers["stripe-signature"];
-  const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  const { value: endpointSecret } = await resolveVaultSecret("STRIPE_WEBHOOK_SECRET");
 
   let event;
   try {

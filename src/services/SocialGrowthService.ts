@@ -7,6 +7,10 @@ import {
   resolveEffectiveOrigin,
 } from "./AiVisibilityService.ts";
 import {
+  getCachedVaultOrEnvSecret,
+  resolveVaultSecret,
+} from "./EncryptedVaultService.ts";
+import {
   SOCIAL_PLATFORMS,
   getPlatformLabel,
   isValidExternalHttpUrl,
@@ -113,8 +117,10 @@ function getGeminiClient(): GoogleGenAI {
 
 export function getConnectorStatuses(): SocialConnectorStatus[] {
   const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
-  const hasApify = Boolean(process.env.APIFY_API_TOKEN?.trim());
-  const hasScrapeCreators = Boolean(process.env.SCRAPECREATORS_API_KEY?.trim());
+  const apifyVal = getCachedVaultOrEnvSecret("APIFY_API_TOKEN");
+  const scVal = getCachedVaultOrEnvSecret("SCRAPECREATORS_API_KEY");
+  const hasApify = Boolean(apifyVal);
+  const hasScrapeCreators = Boolean(scVal);
 
   return [
     {
@@ -135,15 +141,23 @@ export function getConnectorStatuses(): SocialConnectorStatus[] {
       id: "apify",
       name: "Apify Scraping API",
       active: hasApify,
-      mode: hasApify ? "Connected via Env" : "Optional (APIFY_API_TOKEN)",
-      description: "Optional deep social actor connector from social-media-scraping-apis.",
+      mode: hasApify
+        ? process.env.APIFY_API_TOKEN?.trim() === apifyVal
+          ? "Connected via Env"
+          : "Connected (Vault)"
+        : "Optional (Integrations Vault)",
+      description: "Optional deep social actor connector managed via Encrypted Integrations Vault.",
     },
     {
       id: "scrapecreators",
       name: "ScrapeCreators API",
       active: hasScrapeCreators,
-      mode: hasScrapeCreators ? "Connected via Env" : "Optional (SCRAPECREATORS_API_KEY)",
-      description: "Optional TikTok/Instagram/Threads scraper connector via server env.",
+      mode: hasScrapeCreators
+        ? process.env.SCRAPECREATORS_API_KEY?.trim() === scVal
+          ? "Connected via Env"
+          : "Connected (Vault)"
+        : "Optional (Integrations Vault)",
+      description: "Optional TikTok/Instagram/Threads scraper connector via Encrypted Integrations Vault.",
     },
   ];
 }
@@ -241,7 +255,7 @@ async function fetchScrapeCreatorsOptional(
   query: string,
   platforms: SocialPlatform[]
 ): Promise<DiscoveredThreadItem[]> {
-  const apiKey = process.env.SCRAPECREATORS_API_KEY?.trim();
+  const { value: apiKey } = await resolveVaultSecret("SCRAPECREATORS_API_KEY");
   if (!apiKey) return [];
   const wantsTikTok = platforms.includes("tiktok");
   if (!wantsTikTok) return [];

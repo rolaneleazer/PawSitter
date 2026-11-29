@@ -12,13 +12,17 @@ import {
   CreditCard,
   Database,
   ExternalLink,
+  Eye,
+  EyeOff,
   Globe,
   Inbox,
   Key,
+  KeyRound,
   Lock,
   Mail,
   MessageSquare,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
@@ -27,8 +31,11 @@ import {
   Server,
   Shield,
   Sliders,
+  Trash2,
   TrendingUp,
+  Unplug,
   XCircle,
+  Zap,
 } from "lucide-react";
 import { useToast } from "../components/ToastContext";
 import { useAuth } from "../lib/AuthContext";
@@ -51,6 +58,7 @@ const SERVICE_CATEGORIES = [
   "Analytics & Growth",
   "AI & Automation",
   "Payments & Security",
+  "Custom Vault",
 ] as const;
 
 function getServiceIcon(serviceId: string) {
@@ -75,6 +83,8 @@ function getServiceIcon(serviceId: string) {
       return Shield;
     case "monetization-growth":
       return Sliders;
+    case "custom-vault":
+      return KeyRound;
     default:
       return Server;
   }
@@ -124,7 +134,9 @@ function buildDraftFromService(service: EnvironmentServiceCard | null): Record<s
   const draft: Record<string, any> = {};
   for (const field of service.fields) {
     if (field.type === "tags") {
-      draft[field.key] = Array.isArray(field.value) ? field.value.join(", ") : String(field.value ?? "");
+      draft[field.key] = Array.isArray(field.value)
+        ? field.value.join(", ")
+        : String(field.value ?? "");
     } else {
       draft[field.key] = field.value;
     }
@@ -153,6 +165,7 @@ export function AdminEnvironmentPage() {
   const [overview, setOverview] = useState<EnvironmentHubOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshingAll, setRefreshingAll] = useState(false);
+  const [testingAllActive, setTestingAllActive] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
@@ -160,19 +173,40 @@ export function AdminEnvironmentPage() {
     () => searchParams.get("service") || "lark-mail"
   );
 
-  // Editable form draft for active service
+  // Editable form draft + write-only secret drafts for active service
   const [draftValues, setDraftValues] = useState<Record<string, any>>({});
+  const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
   const [savingService, setSavingService] = useState(false);
+  const [connectingVault, setConnectingVault] = useState(false);
+  const [disconnectingServiceId, setDisconnectingServiceId] = useState<string | null>(null);
+  const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(null);
   const [testingServiceId, setTestingServiceId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showDeployGuide, setShowDeployGuide] = useState(false);
+
+  // Custom Vault Key creation form state
+  const [customKeyName, setCustomKeyName] = useState("");
+  const [customKeyLabel, setCustomKeyLabel] = useState("");
+  const [customKeyValue, setCustomKeyValue] = useState("");
+  const [showCustomKeyValue, setShowCustomKeyValue] = useState(false);
+  const [savingCustomKey, setSavingCustomKey] = useState(false);
+  const [deletingCustomKey, setDeletingCustomKey] = useState<string | null>(null);
 
   // Global Lark Mail workspace states
   const [larkTab, setLarkTab] = useState<LarkSubTab>("config");
   const [testingSmtp, setTestingSmtp] = useState(false);
   const [testingImap, setTestingImap] = useState(false);
-  const [smtpProbeMsg, setSmtpProbeMsg] = useState<{ ok: boolean; text: string; latencyMs: number } | null>(null);
-  const [imapProbeMsg, setImapProbeMsg] = useState<{ ok: boolean; text: string; latencyMs: number } | null>(null);
+  const [smtpProbeMsg, setSmtpProbeMsg] = useState<{
+    ok: boolean;
+    text: string;
+    latencyMs: number;
+  } | null>(null);
+  const [imapProbeMsg, setImapProbeMsg] = useState<{
+    ok: boolean;
+    text: string;
+    latencyMs: number;
+  } | null>(null);
 
   // Shared IMAP Inbox state
   const [inboxLoading, setInboxLoading] = useState(false);
@@ -253,14 +287,15 @@ export function AdminEnvironmentPage() {
 
   const activeService = useMemo(() => {
     if (!overview?.services?.length) return null;
-    return (
-      overview.services.find((s) => s.id === selectedServiceId) || overview.services[0]
-    );
+    return overview.services.find((s) => s.id === selectedServiceId) || overview.services[0];
   }, [overview, selectedServiceId]);
 
   useEffect(() => {
     if (activeService) {
       setDraftValues(buildDraftFromService(activeService));
+      setSecretDrafts({});
+      setRevealedSecrets({});
+      setConfirmDisconnectId(null);
       if (activeService.id === "lark-mail" && !composeTo) {
         const notifyField = activeService.fields.find((f) => f.key === "notifyToEmail");
         if (notifyField && typeof notifyField.value === "string") {
@@ -273,8 +308,22 @@ export function AdminEnvironmentPage() {
   const isDirty = useMemo(() => {
     if (!activeService || activeService.fields.length === 0) return false;
     const baseline = buildDraftFromService(activeService);
-    return activeService.fields.some((f) => String(draftValues[f.key] ?? "") !== String(baseline[f.key] ?? ""));
+    return activeService.fields.some(
+      (f) => String(draftValues[f.key] ?? "") !== String(baseline[f.key] ?? "")
+    );
   }, [activeService, draftValues]);
+
+  const hasTypedSecrets = useMemo(() => {
+    return Object.values(secretDrafts).some((v) => typeof v === "string" && v.trim().length > 0);
+  }, [secretDrafts]);
+
+  const activeServiceHasVaultSecrets = useMemo(() => {
+    if (!activeService) return false;
+    if (activeService.id === "custom-vault") {
+      return (overview?.customVaultKeys?.length ?? 0) > 0;
+    }
+    return activeService.secrets.some((sec) => sec.activeSource === "VAULT");
+  }, [activeService, overview?.customVaultKeys?.length]);
 
   const filteredServices = useMemo(() => {
     if (!overview?.services) return [];
@@ -287,8 +336,12 @@ export function AdminEnvironmentPage() {
         s.name.toLowerCase().includes(q) ||
         s.summary.toLowerCase().includes(q) ||
         s.category.toLowerCase().includes(q) ||
-        s.fields.some((f) => f.key.toLowerCase().includes(q) || f.label.toLowerCase().includes(q)) ||
-        s.secrets.some((sec) => sec.key.toLowerCase().includes(q) || sec.label.toLowerCase().includes(q))
+        s.fields.some(
+          (f) => f.key.toLowerCase().includes(q) || f.label.toLowerCase().includes(q)
+        ) ||
+        s.secrets.some(
+          (sec) => sec.key.toLowerCase().includes(q) || sec.label.toLowerCase().includes(q)
+        )
       );
     });
   }, [overview, searchQuery, selectedCategory]);
@@ -313,6 +366,64 @@ export function AdminEnvironmentPage() {
     window.crypto.getRandomValues(bytes);
     const secret = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
     handleCopy(secret, "JWT_SECRET_GENERATED");
+  };
+
+  const buildPayloadValues = (service: EnvironmentServiceCard) => {
+    const payloadValues: Record<string, any> = {};
+    for (const f of service.fields) {
+      const raw = draftValues[f.key];
+      if (f.type === "number") {
+        payloadValues[f.key] = Number(raw);
+      } else if (f.type === "boolean") {
+        payloadValues[f.key] = Boolean(raw);
+      } else if (f.type === "tags") {
+        payloadValues[f.key] = String(raw || "")
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean);
+      } else {
+        payloadValues[f.key] = String(raw ?? "");
+      }
+    }
+    return payloadValues;
+  };
+
+  const handleTestAllActive = async () => {
+    setTestingAllActive(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/v1/admin/environment-hub/test-all-active", {
+        method: "POST",
+        headers,
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({
+          title: "Batch Test Failed",
+          description: json.error || "Could not verify active services.",
+          type: "error",
+        });
+        return;
+      }
+      if (json.overview) {
+        setOverview(json.overview);
+      }
+      const connectedCount = json.overview?.summary?.connectedCount ?? 0;
+      const totalServices = json.overview?.summary?.totalServices ?? 0;
+      toast({
+        title: "All Services Verified",
+        description: `${connectedCount} / ${totalServices} services are currently connected.`,
+        type: "success",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Network Error",
+        description: err?.message || "Failed to test active integrations.",
+        type: "error",
+      });
+    } finally {
+      setTestingAllActive(false);
+    }
   };
 
   const handleTestService = async (serviceId: string) => {
@@ -364,7 +475,12 @@ export function AdminEnvironmentPage() {
       toast({
         title: `${result.statusLabel} (${result.latencyMs}ms)`,
         description: result.message,
-        type: result.status === "connected" ? "success" : result.status === "warning" ? "info" : "error",
+        type:
+          result.status === "connected"
+            ? "success"
+            : result.status === "warning"
+            ? "info"
+            : "error",
       });
     } catch (err: any) {
       toast({ title: "Probe Error", description: err?.message || "Network error", type: "error" });
@@ -378,23 +494,7 @@ export function AdminEnvironmentPage() {
     if (!activeService || savingService) return;
     setSavingService(true);
     try {
-      const payloadValues: Record<string, any> = {};
-      for (const f of activeService.fields) {
-        const raw = draftValues[f.key];
-        if (f.type === "number") {
-          payloadValues[f.key] = Number(raw);
-        } else if (f.type === "boolean") {
-          payloadValues[f.key] = Boolean(raw);
-        } else if (f.type === "tags") {
-          payloadValues[f.key] = String(raw || "")
-            .split(",")
-            .map((t) => t.trim())
-            .filter(Boolean);
-        } else {
-          payloadValues[f.key] = String(raw ?? "");
-        }
-      }
-
+      const payloadValues = buildPayloadValues(activeService);
       const headers = await getAuthHeaders();
       const res = await fetch(`/api/v1/admin/environment-hub/services/${activeService.id}`, {
         method: "PUT",
@@ -403,7 +503,11 @@ export function AdminEnvironmentPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast({ title: "Save Failed", description: json.error || "Could not save changes.", type: "error" });
+        toast({
+          title: "Save Failed",
+          description: json.error || "Could not save changes.",
+          type: "error",
+        });
         return;
       }
       if (json.overview) {
@@ -418,6 +522,209 @@ export function AdminEnvironmentPage() {
       toast({ title: "Save Error", description: err?.message || "Network error", type: "error" });
     } finally {
       setSavingService(false);
+    }
+  };
+
+  // Encrypted Vault: Save non-secret fields + write-only secret(s) and immediately verify live
+  const handleConnectAndVerifyVault = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!activeService || connectingVault) return;
+
+    setConnectingVault(true);
+    setSmtpProbeMsg(null);
+    setImapProbeMsg(null);
+
+    try {
+      const payloadValues =
+        activeService.fields.length > 0 ? buildPayloadValues(activeService) : undefined;
+      const secretsPayload: Record<string, string> = {};
+      for (const [key, val] of Object.entries(secretDrafts)) {
+        if (typeof val === "string" && val.trim()) {
+          secretsPayload[key] = val.trim();
+        }
+      }
+
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `/api/v1/admin/environment-hub/services/${activeService.id}/connect`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify({
+            values: payloadValues,
+            secrets: secretsPayload,
+          }),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        toast({
+          title: "Vault Update Failed",
+          description: json.error || "Could not save and verify credentials.",
+          type: "error",
+        });
+        return;
+      }
+
+      // Immediately clear typed secrets from browser memory
+      setSecretDrafts({});
+      setRevealedSecrets({});
+
+      if (json.overview) {
+        setOverview(json.overview);
+      }
+
+      const probe: ServiceHealthProbeResult | undefined = json.probe;
+      if (probe) {
+        toast({
+          title: `${probe.statusLabel} (${probe.latencyMs}ms)`,
+          description: probe.message,
+          type:
+            probe.status === "connected"
+              ? "success"
+              : probe.status === "warning"
+              ? "info"
+              : "error",
+        });
+      } else {
+        toast({
+          title: "Vault Updated",
+          description: `${activeService.shortName} encrypted and saved in Vault.`,
+          type: "success",
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Vault Network Error",
+        description: err?.message || "Failed to connect to Integrations Vault.",
+        type: "error",
+      });
+    } finally {
+      setConnectingVault(false);
+    }
+  };
+
+  // Encrypted Vault: Disconnect & erase Vault-stored secret(s) for a service
+  const handleDisconnectVault = async (serviceId: string) => {
+    setDisconnectingServiceId(serviceId);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/v1/admin/environment-hub/services/${serviceId}/disconnect`, {
+        method: "POST",
+        headers,
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({
+          title: "Disconnect Failed",
+          description: json.error || "Could not remove stored Vault credentials.",
+          type: "error",
+        });
+        return;
+      }
+      setSecretDrafts({});
+      setConfirmDisconnectId(null);
+      setSmtpProbeMsg(null);
+      setImapProbeMsg(null);
+      if (json.overview) {
+        setOverview(json.overview);
+      }
+      toast({
+        title: "Disconnected from Vault",
+        description:
+          json.removedKeys?.length > 0
+            ? `Erased ${json.removedKeys.join(", ")} from encrypted storage.`
+            : "No Vault-stored secrets were active for this service.",
+        type: "info",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Disconnect Error",
+        description: err?.message || "Network error",
+        type: "error",
+      });
+    } finally {
+      setDisconnectingServiceId(null);
+    }
+  };
+
+  // Custom Vault Key: Add / Rotate
+  const handleSaveCustomVaultKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customKeyName.trim() || !customKeyValue.trim() || savingCustomKey) return;
+    setSavingCustomKey(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/v1/admin/environment-hub/custom-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({
+          secretKey: customKeyName.trim().toUpperCase(),
+          label: customKeyLabel.trim() || customKeyName.trim().toUpperCase(),
+          plaintextValue: customKeyValue.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({
+          title: "Save Key Failed",
+          description: json.error || "Could not save custom Vault key.",
+          type: "error",
+        });
+        return;
+      }
+      setCustomKeyName("");
+      setCustomKeyLabel("");
+      setCustomKeyValue("");
+      setShowCustomKeyValue(false);
+      if (json.overview) {
+        setOverview(json.overview);
+      }
+      toast({
+        title: "Encrypted Key Saved",
+        description: `${json.saved?.secretKey} stored with AES-256-GCM (${json.saved?.maskedPreview}).`,
+        type: "success",
+      });
+    } catch (err: any) {
+      toast({ title: "Save Error", description: err?.message || "Network error", type: "error" });
+    } finally {
+      setSavingCustomKey(false);
+    }
+  };
+
+  // Custom Vault Key: Delete
+  const handleDeleteCustomVaultKey = async (secretKey: string) => {
+    setDeletingCustomKey(secretKey);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `/api/v1/admin/environment-hub/custom-keys/${encodeURIComponent(secretKey)}`,
+        {
+          method: "DELETE",
+          headers,
+        }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        toast({
+          title: "Delete Failed",
+          description: json.error || "Could not remove key.",
+          type: "error",
+        });
+        return;
+      }
+      if (json.overview) {
+        setOverview(json.overview);
+      }
+      toast({
+        title: "Key Removed",
+        description: `${secretKey} was permanently erased from the Integrations Vault.`,
+        type: "info",
+      });
+    } catch (err: any) {
+      toast({ title: "Delete Error", description: err?.message || "Network error", type: "error" });
+    } finally {
+      setDeletingCustomKey(null);
     }
   };
 
@@ -513,7 +820,11 @@ export function AdminEnvironmentPage() {
       if (json.found && json.message) {
         setMailDetail(json.message);
       } else {
-        toast({ title: "Read Error", description: json.error || "Could not open email.", type: "error" });
+        toast({
+          title: "Read Error",
+          description: json.error || "Could not open email.",
+          type: "error",
+        });
       }
     } catch (err: any) {
       toast({ title: "Read Error", description: err?.message || "Network error", type: "error" });
@@ -565,7 +876,11 @@ export function AdminEnvironmentPage() {
       });
       const json = await res.json();
       if (!res.ok || !json.sent) {
-        toast({ title: "Reply Failed", description: json.error || "Could not send reply.", type: "error" });
+        toast({
+          title: "Reply Failed",
+          description: json.error || "Could not send reply.",
+          type: "error",
+        });
         return;
       }
       setReplyText("");
@@ -615,7 +930,9 @@ export function AdminEnvironmentPage() {
 
   const handleComposeSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!composeTo.trim() || !composeSubject.trim() || !composeBody.trim() || sendingCompose) return;
+    if (!composeTo.trim() || !composeSubject.trim() || !composeBody.trim() || sendingCompose) {
+      return;
+    }
     setSendingCompose(true);
     setLastSendFeedback(null);
     try {
@@ -658,29 +975,59 @@ export function AdminEnvironmentPage() {
   const readiness = overview?.deploymentReadiness;
   const summary = overview?.summary;
 
+  const larkSmtpSecret =
+    activeService?.id === "lark-mail"
+      ? activeService.secrets.find((s) => s.key === "SMTP_PASS")
+      : undefined;
+  const larkImapSecret =
+    activeService?.id === "lark-mail"
+      ? activeService.secrets.find((s) => s.key === "IMAP_PASS")
+      : undefined;
+
   return (
     <div className="space-y-6">
-      {/* Top Header */}
+      {/* Top Vault Header */}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
-            <span>Environment &amp; API Keys</span>
+            <Lock className="w-3.5 h-3.5 text-teal-700" />
+            <span>API &amp; Mail Integrations Vault</span>
             <span aria-hidden="true">·</span>
-            <span>Global Lark Mail Hub</span>
+            <span>AES-256-GCM Encrypted</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono text-slate-700">
               {readiness?.runtime || overview?.environment || "runtime"}
             </span>
           </div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Environment Inspector &amp; Global Lark Mail
+            API &amp; Mail Integrations Vault
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 max-w-2xl">
-            Click any service below to inspect its existing values, update settings anytime, and verify live connectivity. Global Lark Mail (SMTP send &amp; IMAP receive) is shared across Live Chat and all future modules.
+            Configure, verify, connect, or disconnect Global Lark Mail (SMTP &amp; IMAP), Stripe,
+            Social APIs, and custom tokens directly inside your website—no need to switch to Vercel
+            or external consoles. Secrets are encrypted server-side in PostgreSQL and never exposed
+            back to the browser.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="text-right pr-2 border-r border-slate-200 hidden sm:block">
+            <div className="text-sm font-bold font-mono tabular-nums text-slate-900">
+              {summary?.connectedCount ?? 0} / {summary?.totalServices ?? 0}
+            </div>
+            <div className="text-[11px] text-slate-500">Active Connections</div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleTestAllActive}
+            disabled={testingAllActive || loading}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Zap className={`w-3.5 h-3.5 ${testingAllActive ? "animate-pulse" : ""}`} />
+            <span>{testingAllActive ? "Testing All..." : "Test All Active"}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -688,10 +1035,10 @@ export function AdminEnvironmentPage() {
               fetchOverview(true);
             }}
             disabled={refreshingAll || loading}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 disabled:opacity-50 text-slate-700 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshingAll ? "animate-spin" : ""}`} />
-            <span>{refreshingAll ? "Checking All..." : "Refresh All Status"}</span>
+            <span>Refresh</span>
           </button>
         </div>
       </div>
@@ -699,7 +1046,7 @@ export function AdminEnvironmentPage() {
       {/* 4-Metric KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <div className="text-xs font-medium text-slate-500">Services Connected</div>
+          <div className="text-xs font-medium text-slate-500">Active Connections</div>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-bold font-mono tabular-nums text-emerald-700">
               {summary?.connectedCount ?? 0}
@@ -708,19 +1055,19 @@ export function AdminEnvironmentPage() {
               / {summary?.totalServices ?? 0}
             </span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Verified live on load</div>
+          <div className="text-[11px] text-slate-500 mt-1">Live health verified</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <div className="text-xs font-medium text-slate-500">Needs Attention</div>
-          <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-amber-600">
-            {summary?.attentionCount ?? 0}
+          <div className="text-xs font-medium text-slate-500">Encrypted Vault Keys</div>
+          <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-teal-700">
+            {summary?.vaultSecretsCount ?? 0}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Optional or awaiting setup</div>
+          <div className="text-[11px] text-slate-500 mt-1">AES-256-GCM in PostgreSQL</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <div className="text-xs font-medium text-slate-500">Server Secrets Ready</div>
+          <div className="text-xs font-medium text-slate-500">Credentials Ready</div>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">
               {summary?.secretsConfiguredCount ?? 0}
@@ -729,7 +1076,7 @@ export function AdminEnvironmentPage() {
               / {summary?.secretsTotalCount ?? 0}
             </span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Protected in server env</div>
+          <div className="text-[11px] text-slate-500 mt-1">Vault priority · Env fallback</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-2xl p-4">
@@ -751,7 +1098,7 @@ export function AdminEnvironmentPage() {
         <div className="bg-white border border-slate-200 rounded-2xl p-16 flex flex-col items-center justify-center">
           <div className="animate-spin h-8 w-8 border-4 border-slate-900 border-t-transparent rounded-full mb-3" />
           <p className="text-xs font-medium text-slate-500">
-            Running live environment &amp; Lark Mail health checks...
+            Loading Encrypted Integrations Vault &amp; live service status...
           </p>
         </div>
       ) : (
@@ -788,7 +1135,7 @@ export function AdminEnvironmentPage() {
               </div>
             </div>
 
-            <div className="divide-y divide-slate-200 max-h-[760px] overflow-y-auto">
+            <div className="divide-y divide-slate-200 max-h-[780px] overflow-y-auto">
               {filteredServices.map((svc) => {
                 const Icon = getServiceIcon(svc.id);
                 const selected = activeService?.id === svc.id;
@@ -818,6 +1165,7 @@ export function AdminEnvironmentPage() {
                           </div>
                           <div className="text-[11px] text-slate-500 truncate">
                             {svc.category}
+                            {svc.vaultBacked ? " · Vault UI" : ""}
                             {svc.latencyMs > 0 ? ` · ${svc.latencyMs}ms` : ""}
                           </div>
                         </div>
@@ -871,13 +1219,27 @@ export function AdminEnvironmentPage() {
                         Checked {formatTimestamp(activeService.checkedAt)}
                       </span>
                     </div>
-                    <h2 className="text-lg font-bold text-slate-900">{activeService.name}</h2>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="text-lg font-bold text-slate-900">{activeService.name}</h2>
+                      <StatusIndicator
+                        status={activeService.status}
+                        label={activeService.statusLabel}
+                      />
+                    </div>
                     <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
                       {activeService.summary}
                     </p>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {activeService.id === "lark-mail" && larkSmtpSecret?.maskedPreview && (
+                      <div className="text-xs font-mono text-slate-500 pr-2 hidden md:block">
+                        Auth Code:{" "}
+                        <span className="font-bold text-slate-900">
+                          {larkSmtpSecret.maskedPreview}
+                        </span>
+                      </div>
+                    )}
                     {activeService.setupGuideUrl.startsWith("http") && (
                       <a
                         href={activeService.setupGuideUrl}
@@ -889,7 +1251,7 @@ export function AdminEnvironmentPage() {
                         <span>Docs</span>
                       </a>
                     )}
-                    {activeService.canTestLive && (
+                    {activeService.canTestLive && activeService.id !== "lark-mail" && (
                       <button
                         type="button"
                         onClick={() => handleTestService(activeService.id)}
@@ -913,7 +1275,7 @@ export function AdminEnvironmentPage() {
 
                 {/* Live Connection Status Banner */}
                 <div
-                  className={`px-6 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                  className={`px-6 py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
                     activeService.status === "connected"
                       ? "bg-emerald-50/70 text-emerald-950"
                       : activeService.status === "warning"
@@ -924,12 +1286,9 @@ export function AdminEnvironmentPage() {
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <StatusIndicator
-                      status={activeService.status}
-                      label={activeService.statusLabel}
-                    />
-                    <span className="opacity-40" aria-hidden="true">·</span>
-                    <span className="leading-relaxed">{activeService.statusMessage}</span>
+                    <span className="leading-relaxed font-medium">
+                      {activeService.statusMessage}
+                    </span>
                   </div>
                   {activeService.latencyMs > 0 && (
                     <span className="font-mono tabular-nums text-[11px] opacity-80 shrink-0">
@@ -944,7 +1303,7 @@ export function AdminEnvironmentPage() {
                     <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl overflow-x-auto">
                       {(
                         [
-                          { id: "config", label: "SMTP & IMAP Setup", icon: Sliders },
+                          { id: "config", label: "Vault & SMTP/IMAP Setup", icon: Lock },
                           { id: "inbox", label: "Shared Inbox (IMAP)", icon: Inbox },
                           { id: "compose", label: "Compose & Test", icon: Send },
                           { id: "logs", label: "Delivery Log", icon: Mail },
@@ -970,63 +1329,428 @@ export function AdminEnvironmentPage() {
                       })}
                     </div>
 
-                    {larkTab === "config" && (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleTestLarkSmtp}
-                          disabled={testingSmtp}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${testingSmtp ? "animate-spin" : ""}`} />
-                          <span>{testingSmtp ? "Testing SMTP..." : "Test SMTP (465)"}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleTestLarkImap}
-                          disabled={testingImap}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${testingImap ? "animate-spin" : ""}`} />
-                          <span>{testingImap ? "Testing IMAP..." : "Test IMAP (993)"}</span>
-                        </button>
-                      </div>
+                    {larkSmtpSecret?.activeSource && larkSmtpSecret.activeSource !== "NONE" && (
+                      <span className="text-[11px] font-mono text-slate-500">
+                        Source:{" "}
+                        <strong className="text-slate-800">
+                          {larkSmtpSecret.activeSource === "VAULT"
+                            ? "Encrypted Vault"
+                            : "Server Env Fallback"}
+                        </strong>
+                      </span>
                     )}
                   </div>
                 )}
 
-                {/* Independent SMTP / IMAP Probe Feedback Strips */}
-                {activeService.id === "lark-mail" &&
-                  larkTab === "config" &&
-                  (smtpProbeMsg || imapProbeMsg) && (
-                    <div className="px-6 py-3 border-b border-slate-200 bg-slate-50/40 space-y-1.5 text-xs">
-                      {smtpProbeMsg && (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={smtpProbeMsg.ok ? "text-emerald-700 font-medium" : "text-red-700 font-medium"}>
-                            SMTP Probe: {smtpProbeMsg.text}
-                          </span>
-                          <span className="font-mono tabular-nums text-[11px] text-slate-500">
-                            {smtpProbeMsg.latencyMs}ms
-                          </span>
+                {/* ======================================================= */}
+                {/* LARK MAIL TAB 1: DIRECT IN-APP VAULT SETUP (SMTP/IMAP)  */}
+                {/* ======================================================= */}
+                {activeService.id === "lark-mail" && larkTab === "config" ? (
+                  <form onSubmit={handleConnectAndVerifyVault} className="divide-y divide-slate-200">
+                    {/* Primary 3-column credentials row (mirrors clean Vault UI) */}
+                    <div className="p-6 space-y-5">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Lark Email Address <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="email"
+                            required
+                            value={String(draftValues.userEmail ?? "")}
+                            onChange={(e) =>
+                              setDraftValues((prev) => ({ ...prev, userEmail: e.target.value }))
+                            }
+                            placeholder="info@git-stack.org"
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                          />
                         </div>
-                      )}
-                      {imapProbeMsg && (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={imapProbeMsg.ok ? "text-emerald-700 font-medium" : "text-red-700 font-medium"}>
-                            IMAP Probe: {imapProbeMsg.text}
-                          </span>
-                          <span className="font-mono tabular-nums text-[11px] text-slate-500">
-                            {imapProbeMsg.latencyMs}ms
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
 
-                {/* ======================================================= */}
-                {/* LARK MAIL TAB 2: SHARED INBOX (IMAP RECEIVE & REPLY)    */}
-                {/* ======================================================= */}
-                {activeService.id === "lark-mail" && larkTab === "inbox" ? (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Sender Display Name
+                          </label>
+                          <input
+                            type="text"
+                            value={String(draftValues.fromName ?? "")}
+                            onChange={(e) =>
+                              setDraftValues((prev) => ({ ...prev, fromName: e.target.value }))
+                            }
+                            placeholder="PawShield Live Support"
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1.5">
+                            <span>
+                              Third-Party Authorization Code{" "}
+                              <span className="text-red-500">*</span>
+                            </span>
+                            {larkSmtpSecret?.maskedPreview && (
+                              <span className="font-mono text-[10px] text-emerald-700">
+                                {larkSmtpSecret.maskedPreview}
+                              </span>
+                            )}
+                          </label>
+                          <div className="relative">
+                            <input
+                              type={revealedSecrets.SMTP_PASS ? "text" : "password"}
+                              autoComplete="new-password"
+                              value={secretDrafts.SMTP_PASS || ""}
+                              onChange={(e) =>
+                                setSecretDrafts((prev) => ({
+                                  ...prev,
+                                  SMTP_PASS: e.target.value,
+                                }))
+                              }
+                              placeholder={
+                                larkSmtpSecret?.placeholder ||
+                                "Paste Lark Mail Authorization Code..."
+                              }
+                              className="w-full pl-3.5 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-slate-900"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRevealedSecrets((prev) => ({
+                                  ...prev,
+                                  SMTP_PASS: !prev.SMTP_PASS,
+                                }))
+                              }
+                              aria-label="Toggle visibility"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                              {revealedSecrets.SMTP_PASS ? (
+                                <EyeOff className="w-4 h-4" />
+                              ) : (
+                                <Eye className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 4-column Server Row (SMTP & IMAP Host / Port) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Sending Server (SMTP)
+                          </label>
+                          <input
+                            type="text"
+                            value={String(draftValues.host ?? "smtp.larksuite.com")}
+                            onChange={(e) =>
+                              setDraftValues((prev) => ({ ...prev, host: e.target.value }))
+                            }
+                            placeholder="smtp.larksuite.com"
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            SMTP Port (SSL)
+                          </label>
+                          <input
+                            type="number"
+                            value={String(draftValues.port ?? 465)}
+                            onChange={(e) =>
+                              setDraftValues((prev) => ({ ...prev, port: e.target.value }))
+                            }
+                            placeholder="465"
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono tabular-nums text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Receiving Server (IMAP)
+                          </label>
+                          <input
+                            type="text"
+                            value={String(draftValues.imapHost ?? "imap.larksuite.com")}
+                            onChange={(e) =>
+                              setDraftValues((prev) => ({ ...prev, imapHost: e.target.value }))
+                            }
+                            placeholder="imap.larksuite.com"
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            IMAP Port (SSL)
+                          </label>
+                          <input
+                            type="number"
+                            value={String(draftValues.imapPort ?? 993)}
+                            onChange={(e) =>
+                              setDraftValues((prev) => ({ ...prev, imapPort: e.target.value }))
+                            }
+                            placeholder="993"
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono tabular-nums text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Alert Routing, IMAP Mailbox & Optional Separate IMAP Code */}
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Default Admin Alert Recipient
+                          </label>
+                          <input
+                            type="email"
+                            value={String(draftValues.notifyToEmail ?? "")}
+                            onChange={(e) =>
+                              setDraftValues((prev) => ({ ...prev, notifyToEmail: e.target.value }))
+                            }
+                            placeholder="info@git-stack.org"
+                            className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            IMAP Mailbox Folder
+                          </label>
+                          <input
+                            type="text"
+                            value={String(draftValues.imapMailbox ?? "INBOX")}
+                            onChange={(e) =>
+                              setDraftValues((prev) => ({ ...prev, imapMailbox: e.target.value }))
+                            }
+                            placeholder="INBOX"
+                            className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1.5">
+                            <span>Separate IMAP Code (Optional)</span>
+                            {larkImapSecret?.last4 && (
+                              <span className="font-mono text-[10px] text-slate-500">
+                                ••••{larkImapSecret.last4}
+                              </span>
+                            )}
+                          </label>
+                          <div className="relative">
+                            <input
+                              type={revealedSecrets.IMAP_PASS ? "text" : "password"}
+                              autoComplete="new-password"
+                              value={secretDrafts.IMAP_PASS || ""}
+                              onChange={(e) =>
+                                setSecretDrafts((prev) => ({
+                                  ...prev,
+                                  IMAP_PASS: e.target.value,
+                                }))
+                              }
+                              placeholder={
+                                larkImapSecret?.placeholder || "Leave blank to reuse SMTP code"
+                              }
+                              className="w-full pl-3.5 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-slate-900"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRevealedSecrets((prev) => ({
+                                  ...prev,
+                                  IMAP_PASS: !prev.IMAP_PASS,
+                                }))
+                              }
+                              aria-label="Toggle IMAP code visibility"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                              {revealedSecrets.IMAP_PASS ? (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Compact inline toggle row */}
+                      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-xs text-slate-700">
+                        {[
+                          { key: "enabled", label: "SMTP Sending Enabled" },
+                          { key: "secure", label: "SMTP SSL/TLS" },
+                          { key: "imapEnabled", label: "IMAP Receiving Enabled" },
+                          { key: "imapSecure", label: "IMAP SSL/TLS" },
+                          { key: "notifyOnNewChat", label: "Alert on New Live Chat" },
+                          { key: "notifyOnCustomerReply", label: "Alert on Customer Reply" },
+                        ].map((toggle) => (
+                          <label
+                            key={toggle.key}
+                            className="inline-flex items-center gap-2 cursor-pointer select-none"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(draftValues[toggle.key])}
+                              onChange={(e) =>
+                                setDraftValues((prev) => ({
+                                  ...prev,
+                                  [toggle.key]: e.target.checked,
+                                }))
+                              }
+                              className="h-3.5 w-3.5 accent-teal-700 rounded cursor-pointer"
+                            />
+                            <span className="font-medium">{toggle.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Independent SMTP / IMAP Probe Feedback Strips */}
+                    {(smtpProbeMsg || imapProbeMsg) && (
+                      <div className="px-6 py-3 bg-slate-50/70 space-y-1.5 text-xs">
+                        {smtpProbeMsg && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={
+                                smtpProbeMsg.ok
+                                  ? "text-emerald-700 font-medium"
+                                  : "text-red-700 font-medium"
+                              }
+                            >
+                              SMTP Probe: {smtpProbeMsg.text}
+                            </span>
+                            <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                              {smtpProbeMsg.latencyMs}ms
+                            </span>
+                          </div>
+                        )}
+                        {imapProbeMsg && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={
+                                imapProbeMsg.ok
+                                  ? "text-emerald-700 font-medium"
+                                  : "text-red-700 font-medium"
+                              }
+                            >
+                              IMAP Probe: {imapProbeMsg.text}
+                            </span>
+                            <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                              {imapProbeMsg.latencyMs}ms
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Bottom Verification Status & Action Bar */}
+                    <div className="px-6 py-4 bg-slate-50/40 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                      <div className="text-xs min-w-0">
+                        {activeService.lastVerifiedAt ? (
+                          <span
+                            className={
+                              activeService.status === "connected"
+                                ? "text-emerald-700 font-medium"
+                                : "text-slate-600"
+                            }
+                          >
+                            {activeService.lastVerifyMessage || activeService.statusMessage}{" "}
+                            <span className="font-mono text-[11px] text-slate-500">
+                              ({formatTimestamp(activeService.lastVerifiedAt)})
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">
+                            Paste your Lark third-party Authorization Code above and click{" "}
+                            <strong className="text-slate-800">Update &amp; Verify Mail</strong> to
+                            encrypt in PostgreSQL and run a live SMTP/IMAP handshake.
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleTestLarkSmtp}
+                          disabled={testingSmtp || connectingVault}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${testingSmtp ? "animate-spin" : ""}`}
+                          />
+                          <span>{testingSmtp ? "Testing..." : "Test SMTP"}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleTestLarkImap}
+                          disabled={testingImap || connectingVault}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${testingImap ? "animate-spin" : ""}`}
+                          />
+                          <span>{testingImap ? "Testing..." : "Test IMAP"}</span>
+                        </button>
+
+                        <button
+                          type="submit"
+                          disabled={connectingVault}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {connectingVault ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <KeyRound className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {connectingVault
+                              ? "Encrypting & Verifying..."
+                              : larkSmtpSecret?.configured
+                              ? "Update & Verify Mail"
+                              : "Connect & Verify Mail"}
+                          </span>
+                        </button>
+
+                        {activeServiceHasVaultSecrets &&
+                          (confirmDisconnectId === "lark-mail" ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleDisconnectVault("lark-mail")}
+                                disabled={disconnectingServiceId === "lark-mail"}
+                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <Unplug className="w-3.5 h-3.5" />
+                                <span>
+                                  {disconnectingServiceId === "lark-mail"
+                                    ? "Erasing..."
+                                    : "Confirm Erase"}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDisconnectId(null)}
+                                className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDisconnectId("lark-mail")}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <Unplug className="w-3.5 h-3.5" />
+                              <span>Disconnect</span>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  </form>
+                ) : activeService.id === "lark-mail" && larkTab === "inbox" ? (
+                  /* ======================================================= */
+                  /* LARK MAIL TAB 2: SHARED INBOX (IMAP RECEIVE & REPLY)    */
+                  /* ======================================================= */
                   <div>
                     <div className="px-6 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2 text-xs text-slate-600">
@@ -1046,7 +1770,9 @@ export function AdminEnvironmentPage() {
                         disabled={inboxLoading}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <RefreshCw className={`w-3.5 h-3.5 ${inboxLoading ? "animate-spin" : ""}`} />
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${inboxLoading ? "animate-spin" : ""}`}
+                        />
                         <span>{inboxLoading ? "Syncing IMAP..." : "Sync Inbox"}</span>
                       </button>
                     </div>
@@ -1054,7 +1780,9 @@ export function AdminEnvironmentPage() {
                     {inboxError ? (
                       <div className="p-8 text-center space-y-2">
                         <AlertTriangle className="w-7 h-7 text-amber-500 mx-auto" />
-                        <p className="text-sm font-semibold text-slate-900">IMAP Inbox Not Connected</p>
+                        <p className="text-sm font-semibold text-slate-900">
+                          IMAP Inbox Not Connected
+                        </p>
                         <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
                           {inboxError}
                         </p>
@@ -1086,7 +1814,9 @@ export function AdminEnvironmentPage() {
                                   <div className="flex items-center justify-between gap-2">
                                     <span
                                       className={`text-xs truncate ${
-                                        msg.seen ? "font-medium text-slate-700" : "font-bold text-slate-900"
+                                        msg.seen
+                                          ? "font-medium text-slate-700"
+                                          : "font-bold text-slate-900"
                                       }`}
                                     >
                                       {msg.fromName}
@@ -1097,7 +1827,9 @@ export function AdminEnvironmentPage() {
                                   </div>
                                   <div
                                     className={`text-xs mt-0.5 truncate ${
-                                      msg.seen ? "text-slate-600" : "font-semibold text-slate-900"
+                                      msg.seen
+                                        ? "text-slate-600"
+                                        : "font-semibold text-slate-900"
                                     }`}
                                   >
                                     {msg.subject}
@@ -1124,17 +1856,22 @@ export function AdminEnvironmentPage() {
                                 Select an email to read and reply
                               </p>
                               <p className="text-[11px] text-slate-500 mt-1">
-                                Incoming emails are rendered safely as plain text and replies send through Lark SMTP.
+                                Incoming emails are rendered safely as plain text and replies send
+                                through Lark SMTP.
                               </p>
                             </div>
                           ) : (
                             <>
                               <div className="p-4 border-b border-slate-200 space-y-1">
-                                <h3 className="text-sm font-bold text-slate-900">{mailDetail.subject}</h3>
+                                <h3 className="text-sm font-bold text-slate-900">
+                                  {mailDetail.subject}
+                                </h3>
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
                                   <span>
                                     From:{" "}
-                                    <strong className="text-slate-800">{mailDetail.fromName}</strong>{" "}
+                                    <strong className="text-slate-800">
+                                      {mailDetail.fromName}
+                                    </strong>{" "}
                                     <span className="font-mono">&lt;{mailDetail.fromEmail}&gt;</span>
                                   </span>
                                   <span aria-hidden="true">·</span>
@@ -1207,7 +1944,9 @@ export function AdminEnvironmentPage() {
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5" />
-                        <span>{sendingQuickTest ? "Sending Test..." : "Send Quick Test Email"}</span>
+                        <span>
+                          {sendingQuickTest ? "Sending Test..." : "Send Quick Test Email"}
+                        </span>
                       </button>
                     </div>
 
@@ -1303,19 +2042,26 @@ export function AdminEnvironmentPage() {
                         disabled={loadingLogs}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <RefreshCw className={`w-3.5 h-3.5 ${loadingLogs ? "animate-spin" : ""}`} />
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${loadingLogs ? "animate-spin" : ""}`}
+                        />
                         <span>Refresh Log</span>
                       </button>
                     </div>
 
                     {loadingLogs && mailLogs.length === 0 ? (
-                      <div className="p-10 text-center text-xs text-slate-500">Loading delivery logs...</div>
+                      <div className="p-10 text-center text-xs text-slate-500">
+                        Loading delivery logs...
+                      </div>
                     ) : mailLogs.length === 0 ? (
                       <div className="p-10 text-center space-y-1">
                         <Mail className="w-7 h-7 text-slate-300 mx-auto" />
-                        <p className="text-xs font-semibold text-slate-700">No emails dispatched yet</p>
+                        <p className="text-xs font-semibold text-slate-700">
+                          No emails dispatched yet
+                        </p>
                         <p className="text-[11px] text-slate-500">
-                          Live Chat alerts, backoffice email replies, and test messages will appear here.
+                          Live Chat alerts, backoffice email replies, and test messages will appear
+                          here.
                         </p>
                       </div>
                     ) : (
@@ -1346,7 +2092,9 @@ export function AdminEnvironmentPage() {
                                     To: {log.toEmail}
                                   </div>
                                   {log.errorMessage && (
-                                    <div className="text-[11px] text-red-600 mt-0.5">{log.errorMessage}</div>
+                                    <div className="text-[11px] text-red-600 mt-0.5">
+                                      {log.errorMessage}
+                                    </div>
                                   )}
                                 </td>
                                 <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -1363,9 +2111,185 @@ export function AdminEnvironmentPage() {
                       </div>
                     )}
                   </div>
+                ) : activeService.id === "custom-vault" ? (
+                  /* ======================================================= */
+                  /* CUSTOM VAULT KEYS MANAGER (ANY FUTURE THIRD-PARTY KEY)  */
+                  /* ======================================================= */
+                  <div className="divide-y divide-slate-200">
+                    <form onSubmit={handleSaveCustomVaultKey} className="p-6 space-y-4">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          Add or Rotate Custom Encrypted Key
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          Store optional third-party API keys (e.g.{" "}
+                          <span className="font-mono">CLOUDFLARE_API_TOKEN</span>,{" "}
+                          <span className="font-mono">APOLLO_API_KEY</span>,{" "}
+                          <span className="font-mono">SLACK_WEBHOOK_URL</span>) directly in your
+                          AES-256-GCM PostgreSQL Vault for future modules.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Key Name <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={customKeyName}
+                            onChange={(e) =>
+                              setCustomKeyName(
+                                e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "")
+                              )
+                            }
+                            placeholder="CLOUDFLARE_API_TOKEN"
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Display Label
+                          </label>
+                          <input
+                            type="text"
+                            value={customKeyLabel}
+                            onChange={(e) => setCustomKeyLabel(e.target.value)}
+                            placeholder="Cloudflare DNS Token"
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Secret Value (Write-Only) <span className="text-red-500">*</span>
+                          </label>
+                          <div className="relative">
+                            <input
+                              type={showCustomKeyValue ? "text" : "password"}
+                              required
+                              autoComplete="new-password"
+                              value={customKeyValue}
+                              onChange={(e) => setCustomKeyValue(e.target.value)}
+                              placeholder="Paste API key or token..."
+                              className="w-full pl-3.5 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-slate-900"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowCustomKeyValue((p) => !p)}
+                              aria-label="Toggle visibility"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                              {showCustomKeyValue ? (
+                                <EyeOff className="w-4 h-4" />
+                              ) : (
+                                <Eye className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={
+                            savingCustomKey || !customKeyName.trim() || !customKeyValue.trim()
+                          }
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>
+                            {savingCustomKey ? "Encrypting..." : "Save to Encrypted Vault"}
+                          </span>
+                        </button>
+                      </div>
+                    </form>
+
+                    <div>
+                      <div className="px-6 py-3.5 bg-slate-50/70 flex items-center justify-between text-xs">
+                        <span className="font-semibold text-slate-700">
+                          Saved Custom Vault Keys ({overview?.customVaultKeys?.length ?? 0})
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-500">
+                          AES-256-GCM · Masked Preview Only
+                        </span>
+                      </div>
+
+                      {!overview?.customVaultKeys || overview.customVaultKeys.length === 0 ? (
+                        <div className="p-10 text-center space-y-1">
+                          <KeyRound className="w-7 h-7 text-slate-300 mx-auto" />
+                          <p className="text-xs font-semibold text-slate-700">
+                            No custom keys stored yet
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Keys added above are immediately available to server modules with zero
+                            redeploy.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-slate-200">
+                          {overview.customVaultKeys.map((item) => (
+                            <div
+                              key={item.secretKey}
+                              className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            >
+                              <div className="space-y-0.5 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="font-mono font-bold text-slate-900">
+                                    {item.secretKey}
+                                  </span>
+                                  <span className="text-slate-300" aria-hidden="true">
+                                    ·
+                                  </span>
+                                  <span className="text-slate-700 font-medium">{item.label}</span>
+                                  <span className="text-slate-300" aria-hidden="true">
+                                    ·
+                                  </span>
+                                  <span className="font-mono text-emerald-700 font-semibold">
+                                    {item.maskedPreview}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  Saved {formatTimestamp(item.updatedAt)}
+                                  {item.updatedBy ? ` by ${item.updatedBy}` : ""}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopy(item.secretKey, item.secretKey)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                                >
+                                  <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                  <span>Copy Name</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingCustomKey === item.secretKey}
+                                  onClick={() => handleDeleteCustomVaultKey(item.secretKey)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-semibold cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>
+                                    {deletingCustomKey === item.secretKey
+                                      ? "Removing..."
+                                      : "Disconnect"}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 ) : (
                   /* ======================================================= */
-                  /* DEFAULT INSPECTOR VIEW: EDITABLE SETTINGS + SECRETS     */
+                  /* STANDARD & VAULT-BACKED SERVICE INSPECTOR               */
                   /* ======================================================= */
                   <div className="divide-y divide-slate-200">
                     {/* Editable Existing Values Form */}
@@ -1377,7 +2301,8 @@ export function AdminEnvironmentPage() {
                               Current Configuration Values
                             </h3>
                             <p className="text-xs text-slate-500">
-                              View and update live runtime parameters anytime. Changes take effect immediately.
+                              View and update live runtime parameters anytime. Changes take effect
+                              immediately.
                             </p>
                           </div>
                           {isDirty && (
@@ -1464,10 +2389,7 @@ export function AdminEnvironmentPage() {
                                     onChange={(e) =>
                                       setDraftValues((prev) => ({
                                         ...prev,
-                                        [field.key]:
-                                          field.type === "number"
-                                            ? e.target.value
-                                            : e.target.value,
+                                        [field.key]: e.target.value,
                                       }))
                                     }
                                     placeholder={field.placeholder}
@@ -1497,7 +2419,7 @@ export function AdminEnvironmentPage() {
                           <button
                             type="submit"
                             disabled={!isDirty || savingService}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             <Save className="w-3.5 h-3.5" />
                             <span>{savingService ? "Saving..." : "Save Changes"}</span>
@@ -1506,15 +2428,156 @@ export function AdminEnvironmentPage() {
                       </form>
                     )}
 
-                    {/* Protected Server Secrets Section */}
-                    {activeService.secrets.length > 0 && (
+                    {/* Vault-Editable Credentials Form (Stripe, Social APIs) */}
+                    {activeService.vaultBacked && activeService.secrets.length > 0 && (
+                      <form onSubmit={handleConnectAndVerifyVault} className="p-6 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-bold text-slate-900">
+                              Encrypted Integrations Vault Credentials
+                            </h3>
+                            <p className="text-xs text-slate-500">
+                              Paste credentials below to encrypt with AES-256-GCM inside PostgreSQL
+                              and verify live. Vault keys take priority over server env variables.
+                            </p>
+                          </div>
+                          {activeService.connectedViaVault && (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Connected (Vault)
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="space-y-4">
+                          {activeService.secrets.map((sec) => (
+                            <div key={sec.key} className="space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <label className="font-semibold text-slate-800">
+                                  {sec.label}{" "}
+                                  <span className="font-mono text-[11px] font-normal text-slate-400">
+                                    ({sec.key})
+                                  </span>
+                                </label>
+                                <span className="text-[11px] font-mono text-slate-500">
+                                  {sec.activeSource === "VAULT"
+                                    ? `Vault (${sec.maskedPreview})`
+                                    : sec.activeSource === "ENV"
+                                    ? `Server Env (${sec.maskedPreview})`
+                                    : "Not Connected"}
+                                </span>
+                              </div>
+
+                              <div className="relative">
+                                <input
+                                  type={revealedSecrets[sec.key] ? "text" : "password"}
+                                  autoComplete="new-password"
+                                  value={secretDrafts[sec.key] || ""}
+                                  onChange={(e) =>
+                                    setSecretDrafts((prev) => ({
+                                      ...prev,
+                                      [sec.key]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={sec.placeholder || `Paste ${sec.key}...`}
+                                  className="w-full pl-3.5 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-slate-900"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedSecrets((prev) => ({
+                                      ...prev,
+                                      [sec.key]: !prev[sec.key],
+                                    }))
+                                  }
+                                  aria-label={`Toggle ${sec.key} visibility`}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                >
+                                  {revealedSecrets[sec.key] ? (
+                                    <EyeOff className="w-4 h-4" />
+                                  ) : (
+                                    <Eye className="w-4 h-4" />
+                                  )}
+                                </button>
+                              </div>
+                              <p className="text-[11px] text-slate-500">{sec.hint}</p>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                          <div className="text-[11px] text-slate-500">
+                            {activeService.lastVerifiedAt
+                              ? `Last verified ${formatTimestamp(activeService.lastVerifiedAt)}`
+                              : "Leave a field blank to preserve its existing encrypted value."}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="submit"
+                              disabled={connectingVault || (!hasTypedSecrets && !isDirty)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              {connectingVault ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <KeyRound className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {connectingVault ? "Verifying..." : "Update & Verify Vault"}
+                              </span>
+                            </button>
+
+                            {activeServiceHasVaultSecrets &&
+                              (confirmDisconnectId === activeService.id ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDisconnectVault(activeService.id)}
+                                    disabled={disconnectingServiceId === activeService.id}
+                                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                                  >
+                                    <Unplug className="w-3.5 h-3.5" />
+                                    <span>
+                                      {disconnectingServiceId === activeService.id
+                                        ? "Erasing..."
+                                        : "Confirm Erase"}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDisconnectId(null)}
+                                    className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDisconnectId(activeService.id)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <Unplug className="w-3.5 h-3.5" />
+                                  <span>Disconnect</span>
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      </form>
+                    )}
+
+                    {/* Core Bootstrap Server Secrets (Read-Only Masked) */}
+                    {!activeService.vaultBacked && activeService.secrets.length > 0 && (
                       <div className="pt-6">
                         <div className="px-6 pb-4 space-y-0.5">
                           <h3 className="text-sm font-bold text-slate-900">
-                            Protected Server Secrets
+                            Core Server Bootstrap Secrets
                           </h3>
                           <p className="text-xs text-slate-500">
-                            Private credentials are read exclusively from server environment variables (<span className="font-mono">Settings → Secrets</span> or Vercel Environment Variables) and never stored in browser state.
+                            Infrastructure bootstrap keys remain strictly in server environment
+                            variables so PostgreSQL and encryption can initialize safely before
+                            reading the Vault.
                           </p>
                         </div>
 
@@ -1529,9 +2592,13 @@ export function AdminEnvironmentPage() {
                                   <span className="font-mono font-bold text-slate-900">
                                     {sec.key}
                                   </span>
-                                  <span className="text-slate-300" aria-hidden="true">·</span>
+                                  <span className="text-slate-300" aria-hidden="true">
+                                    ·
+                                  </span>
                                   <span className="font-medium text-slate-700">{sec.label}</span>
-                                  <span className="text-slate-300" aria-hidden="true">·</span>
+                                  <span className="text-slate-300" aria-hidden="true">
+                                    ·
+                                  </span>
                                   {sec.configured ? (
                                     <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
@@ -1609,7 +2676,8 @@ export function AdminEnvironmentPage() {
                               Vercel &amp; Supabase Deployment Checklist
                             </h3>
                             <p className="text-xs text-slate-500">
-                              Production readiness status for pooled PostgreSQL and Supabase SDK auto-detection.
+                              Production readiness status for pooled PostgreSQL and Encrypted Vault
+                              storage.
                             </p>
                           </div>
                           <button
@@ -1651,11 +2719,13 @@ export function AdminEnvironmentPage() {
                           </div>
                           <div className="px-6 py-3.5 flex items-center justify-between gap-3">
                             <span className="font-medium text-slate-800">
-                              3. Production Session Secret (JWT_SECRET)
+                              3. Production Session &amp; Vault Master Key (JWT_SECRET)
                             </span>
                             <span
                               className={`font-mono ${
-                                readiness.jwtSecretConfigured ? "text-emerald-700" : "text-amber-700"
+                                readiness.jwtSecretConfigured
+                                  ? "text-emerald-700"
+                                  : "text-amber-700"
                               }`}
                             >
                               {readiness.jwtSecretConfigured ? "Configured" : "Dev Fallback"}
@@ -1670,9 +2740,20 @@ export function AdminEnvironmentPage() {
                                 Path A: Fresh Vercel Import
                               </div>
                               <ol className="list-decimal pl-4 space-y-1">
-                                <li>Push latest commits to your GitHub <span className="font-mono">main</span> branch.</li>
-                                <li>Import in Vercel and add <strong>Supabase</strong> under Optional Integrations.</li>
-                                <li>Add <span className="font-mono">JWT_SECRET</span>, <span className="font-mono">SMTP_PASS</span>, and <span className="font-mono">GEMINI_API_KEY</span> in Vercel Environment Variables.</li>
+                                <li>
+                                  Push latest commits to your GitHub{" "}
+                                  <span className="font-mono">main</span> branch.
+                                </li>
+                                <li>
+                                  Import in Vercel and add <strong>Supabase</strong> under Optional
+                                  Integrations.
+                                </li>
+                                <li>
+                                  Set <span className="font-mono">JWT_SECRET</span> and{" "}
+                                  <span className="font-mono">GEMINI_API_KEY</span> once—then
+                                  manage Lark Mail, Stripe, and all other keys right here in your
+                                  Vault UI.
+                                </li>
                               </ol>
                             </div>
                             <div className="space-y-1.5">
@@ -1680,9 +2761,18 @@ export function AdminEnvironmentPage() {
                                 Path B: Existing Vercel Project
                               </div>
                               <ol className="list-decimal pl-4 space-y-1">
-                                <li>Open Vercel Project → <strong>Storage → Create Database → Supabase</strong>.</li>
-                                <li>Link to Production &amp; Preview so <span className="font-mono">POSTGRES_URL</span> auto-injects.</li>
-                                <li>Configure <span className="font-mono">SMTP_PASS</span> and <span className="font-mono">JWT_SECRET</span> and trigger Redeploy.</li>
+                                <li>
+                                  Open Vercel Project →{" "}
+                                  <strong>Storage → Create Database → Supabase</strong>.
+                                </li>
+                                <li>
+                                  Link to Production &amp; Preview so{" "}
+                                  <span className="font-mono">POSTGRES_URL</span> auto-injects.
+                                </li>
+                                <li>
+                                  Save Lark Mail &amp; third-party tokens directly inside this
+                                  Encrypted Vault without redeploying.
+                                </li>
                               </ol>
                             </div>
                           </div>

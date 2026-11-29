@@ -11,6 +11,7 @@ import {
   type RegionalDailyTrendItem,
 } from "../lib/liveCrmIntegrationsTypes.ts";
 import { loadActiveSiteCmsConfig, loadPublishedGuides } from "./AiVisibilityService.ts";
+import { getCachedVaultOrEnvSecret } from "./EncryptedVaultService.ts";
 
 let tablesReady = false;
 
@@ -169,8 +170,8 @@ export function getServerSecretsReadiness() {
       key: "SMTP_PASS",
       label: "Lark Mail SMTP Authorization Code",
       category: "Email Alerts",
-      configured: Boolean(process.env.SMTP_PASS?.trim()),
-      hint: "Add your Lark Mail Authorization Code in Settings > Secrets (and Vercel Env) as SMTP_PASS.",
+      configured: Boolean(getCachedVaultOrEnvSecret("SMTP_PASS")),
+      hint: "Save directly in the Encrypted Integrations Vault (Global Lark Mail) or via server env.",
     },
     {
       key: "GEMINI_API_KEY",
@@ -201,21 +202,21 @@ export function getServerSecretsReadiness() {
       key: "STRIPE_SECRET_KEY",
       label: "Stripe Escrow Payments",
       category: "Payments",
-      configured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
-      hint: "Optional—leave blank to run Cash-on-Service mode.",
+      configured: Boolean(getCachedVaultOrEnvSecret("STRIPE_SECRET_KEY")),
+      hint: "Optional—configure in Integrations Vault or leave blank to run Cash-on-Service mode.",
     },
     {
       key: "APIFY_API_TOKEN",
       label: "Apify Scraping API Token",
       category: "Social Growth",
-      configured: Boolean(process.env.APIFY_API_TOKEN?.trim()),
+      configured: Boolean(getCachedVaultOrEnvSecret("APIFY_API_TOKEN")),
       hint: "Optional connector for deeper social media scraping in Social Growth Studio.",
     },
     {
       key: "SCRAPECREATORS_API_KEY",
       label: "ScrapeCreators API Key",
       category: "Social Growth",
-      configured: Boolean(process.env.SCRAPECREATORS_API_KEY?.trim()),
+      configured: Boolean(getCachedVaultOrEnvSecret("SCRAPECREATORS_API_KEY")),
       hint: "Optional connector for TikTok/Instagram scraping in Social Growth Studio.",
     },
   ];

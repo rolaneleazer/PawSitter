@@ -3,6 +3,7 @@ import { ImapFlow } from "imapflow";
 import { pool } from "../db/index.ts";
 import { loadIntegrationSettings } from "./CentralizedIntegrationsService.ts";
 import { loadActiveSiteCmsConfig } from "./AiVisibilityService.ts";
+import { resolveVaultSecret } from "./EncryptedVaultService.ts";
 import type {
   GlobalMailLogItem,
   LarkMailEnvelope,
@@ -39,12 +40,18 @@ function escapeHtmlText(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function getLarkSmtpPassword(): string {
-  return (process.env.SMTP_PASS || "").trim();
+async function getLarkSmtpPassword(): Promise<{ value: string; source: "VAULT" | "ENV" | "NONE" }> {
+  const res = await resolveVaultSecret("SMTP_PASS");
+  return { value: res.value, source: res.source };
 }
 
-function getLarkImapPassword(): string {
-  return (process.env.IMAP_PASS || process.env.SMTP_PASS || "").trim();
+async function getLarkImapPassword(): Promise<{ value: string; source: "VAULT" | "ENV" | "NONE" }> {
+  const imap = await resolveVaultSecret("IMAP_PASS");
+  if (imap.value) {
+    return { value: imap.value, source: imap.source };
+  }
+  const smtp = await resolveVaultSecret("SMTP_PASS");
+  return { value: smtp.value, source: smtp.source };
 }
 
 async function recordGlobalMailLog(entry: {
@@ -106,7 +113,11 @@ export async function listGlobalMailLogs(limit = 40): Promise<GlobalMailLogItem[
 }
 
 export async function getGlobalMailConfig() {
-  const settings = await loadIntegrationSettings();
+  const [settings, smtpSecret, imapSecret] = await Promise.all([
+    loadIntegrationSettings(),
+    getLarkSmtpPassword(),
+    getLarkImapPassword(),
+  ]);
   const smtp = settings.smtp;
   return {
     enabled: smtp.enabled,
@@ -121,8 +132,10 @@ export async function getGlobalMailConfig() {
     userEmail: smtp.userEmail || process.env.SMTP_USER?.trim() || "info@git-stack.org",
     fromName: smtp.fromName || "PawShield Live Support",
     notifyToEmail: smtp.notifyToEmail || smtp.userEmail || "info@git-stack.org",
-    smtpPassConfigured: Boolean(getLarkSmtpPassword()),
-    imapPassConfigured: Boolean(getLarkImapPassword()),
+    smtpPassConfigured: Boolean(smtpSecret.value),
+    smtpPassSource: smtpSecret.source,
+    imapPassConfigured: Boolean(imapSecret.value),
+    imapPassSource: imapSecret.source,
   };
 }
 
@@ -137,7 +150,7 @@ export async function sendGlobalEmail(params: {
   moduleSource?: string;
 }): Promise<{ sent: boolean; messageId?: string; smtpHost: string; error?: string }> {
   const cfg = await getGlobalMailConfig();
-  const pass = getLarkSmtpPassword();
+  const { value: pass } = await getLarkSmtpPassword();
   const recipient = (params.to || cfg.notifyToEmail || cfg.userEmail || "").trim();
   const moduleSource = params.moduleSource || "GLOBAL";
 
@@ -156,7 +169,8 @@ export async function sendGlobalEmail(params: {
   }
 
   if (!pass) {
-    const error = "SMTP_PASS secret is not set in server environment (Settings > Secrets or Vercel Env).";
+    const error =
+      "Lark Mail Authorization Code is not configured. Paste it in the Global Lark Mail Vault and click Update & Verify.";
     await recordGlobalMailLog({
       moduleSource,
       direction: "OUTBOUND",
@@ -299,7 +313,7 @@ export async function testLarkSmtpConnection(): Promise<{
 }> {
   const startedAt = Date.now();
   const cfg = await getGlobalMailConfig();
-  const pass = getLarkSmtpPassword();
+  const { value: pass } = await getLarkSmtpPassword();
 
   if (!cfg.enabled) {
     return {
@@ -320,8 +334,9 @@ export async function testLarkSmtpConnection(): Promise<{
       host: cfg.smtpHost,
       port: cfg.smtpPort,
       userEmail: cfg.userEmail,
-      message: "Missing SMTP_PASS secret in server environment.",
-      error: "Add your Lark Mail Authorization Code as SMTP_PASS in Settings > Secrets (or Vercel Env).",
+      message: "Awaiting Lark Mail Authorization Code.",
+      error:
+        "Paste your Lark Mail third-party Authorization Code in the Global Lark Mail Vault above and click Update & Verify.",
     };
   }
 
@@ -388,7 +403,7 @@ export async function testLarkImapConnection(): Promise<{
 }> {
   const startedAt = Date.now();
   const cfg = await getGlobalMailConfig();
-  const pass = getLarkImapPassword();
+  const { value: pass } = await getLarkImapPassword();
 
   if (!cfg.imapEnabled) {
     return {
@@ -409,8 +424,9 @@ export async function testLarkImapConnection(): Promise<{
       host: cfg.imapHost,
       port: cfg.imapPort,
       mailbox: cfg.imapMailbox,
-      message: "Missing SMTP_PASS / IMAP_PASS secret in server environment.",
-      error: "Add your Lark Mail Authorization Code as SMTP_PASS in Settings > Secrets (or Vercel Env).",
+      message: "Awaiting Lark Mail Authorization Code.",
+      error:
+        "Paste your Lark Mail third-party Authorization Code in the Global Lark Mail Vault above and click Update & Verify.",
     };
   }
 
@@ -557,7 +573,7 @@ export async function fetchLarkInboxMessages(limit = 25): Promise<{
   error?: string;
 }> {
   const cfg = await getGlobalMailConfig();
-  const pass = getLarkImapPassword();
+  const { value: pass } = await getLarkImapPassword();
   const mailbox = cfg.imapMailbox || "INBOX";
 
   if (!cfg.imapEnabled) {
@@ -578,7 +594,8 @@ export async function fetchLarkInboxMessages(limit = 25): Promise<{
       totalMessages: 0,
       unseenMessages: 0,
       messages: [],
-      error: "SMTP_PASS secret is not configured in Settings > Secrets (or Vercel Env).",
+      error:
+        "Enter your Lark Mail Authorization Code in the SMTP & IMAP Vault tab and click Update & Verify.",
     };
   }
 
@@ -668,14 +685,17 @@ export async function getLarkInboxMessageDetail(
   uid: number
 ): Promise<{ found: boolean; message?: LarkMailMessageDetail; error?: string }> {
   const cfg = await getGlobalMailConfig();
-  const pass = getLarkImapPassword();
+  const { value: pass } = await getLarkImapPassword();
   const mailbox = cfg.imapMailbox || "INBOX";
 
   if (!Number.isInteger(uid) || uid <= 0) {
     return { found: false, error: "Invalid email UID." };
   }
   if (!cfg.imapEnabled || !pass) {
-    return { found: false, error: "Lark IMAP is not configured or missing SMTP_PASS secret." };
+    return {
+      found: false,
+      error: "Lark IMAP is not connected. Save your Authorization Code in Global Lark Mail Vault.",
+    };
   }
 
   const client = createImapClient(cfg, pass);
