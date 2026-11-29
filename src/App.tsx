@@ -68,6 +68,7 @@ import { AdminLiveInboxPage } from "./pages/AdminLiveInboxPage";
 import { AdminCrmPage } from "./pages/AdminCrmPage";
 import { AdminGoogleHubPage } from "./pages/AdminGoogleHubPage";
 import { AdminIntegrationsSetupPage } from "./pages/AdminIntegrationsSetupPage";
+import { AdminCodeAuditorPage } from "./pages/AdminCodeAuditorPage";
 
 export default function App() {
   return (
@@ -260,6 +261,7 @@ export default function App() {
                         <Route path="system-metrics" element={<AdminSystemMetricsPage />} />
                         <Route path="process-monitor" element={<AdminSystemMetricsPage />} />
                         <Route path="cpu-memory" element={<AdminSystemMetricsPage />} />
+                        <Route path="code-auditor" element={<AdminCodeAuditorPage />} />
                         <Route path="security-owasp" element={<AdminOwaspSecurityPage />} />
                         <Route path="cyber-security" element={<AdminOwaspSecurityPage />} />
                         <Route path="owasp" element={<AdminOwaspSecurityPage />} />

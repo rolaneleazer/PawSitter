@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { Link } from "react-router";
 import { 
   ShieldCheck, ShieldAlert, AlertTriangle, CheckCircle2, RefreshCw, 
   Play, Download, Copy, Check, Terminal, FileText, Lock, 
@@ -306,6 +307,14 @@ export function AdminOwaspSecurityPage() {
               <Sparkles className="w-4 h-4 text-indigo-300" />
               Generate Master AI Fix Prompt
             </button>
+
+            <Link
+              to="/admin/code-auditor"
+              className="px-4 py-3 bg-teal-600/30 hover:bg-teal-600/40 text-teal-100 border border-teal-500/40 rounded-2xl font-bold text-sm transition-all flex items-center gap-2 whitespace-nowrap"
+            >
+              <ExternalLink className="w-4 h-4 text-teal-300" />
+              Full-App Code Auditor
+            </Link>
 
             <div className="flex items-center gap-2">
               <button

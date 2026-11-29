@@ -408,5 +408,27 @@ export async function bootstrapRemotePostgresSchema(pool: PoolAdapter | any): Pr
       "body" text NOT NULL,
       "created_at" timestamp DEFAULT now()
     );
+
+    CREATE TABLE IF NOT EXISTS "full_app_code_audits" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "scopes" jsonb NOT NULL DEFAULT '[]'::jsonb,
+      "total_files_scanned" integer NOT NULL DEFAULT 0,
+      "total_lines_scanned" integer NOT NULL DEFAULT 0,
+      "duration_ms" integer NOT NULL DEFAULT 0,
+      "total_issues" integer NOT NULL DEFAULT 0,
+      "critical_count" integer NOT NULL DEFAULT 0,
+      "high_count" integer NOT NULL DEFAULT 0,
+      "medium_count" integer NOT NULL DEFAULT 0,
+      "low_count" integer NOT NULL DEFAULT 0,
+      "info_count" integer NOT NULL DEFAULT 0,
+      "owasp_score" integer NOT NULL DEFAULT 100,
+      "owasp_grade" text NOT NULL DEFAULT 'A+',
+      "report_json" jsonb NOT NULL,
+      "ai_deep_review_markdown" text,
+      "ai_deep_review_model" text,
+      "ai_deep_reviewed_at" timestamp,
+      "triggered_by" text DEFAULT 'admin',
+      "created_at" timestamp DEFAULT now()
+    );
   `);
 }

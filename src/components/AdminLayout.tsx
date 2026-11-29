@@ -4,7 +4,7 @@ import {
   LogIn, Sparkles, CheckCircle2, DollarSign, Bell, Radar, Coffee, Bot, 
   Menu, X, ChevronRight, ChevronLeft, Server, Zap, Lock, Share2, Smartphone, 
   FlaskConical, Activity, Wallet, Database, Tag, Search, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen,
-  Cpu, MessageSquare, TrendingUp, Sliders
+  Cpu, MessageSquare, TrendingUp, Sliders, FileCode2
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useAuth } from "../lib/AuthContext";
@@ -67,6 +67,7 @@ export function AdminLayout({ children }: AdminLayoutProps = {}) {
     {
       groupTitle: "DevOps, AI & Security",
       items: [
+        { name: "Full-App Code Auditor", path: "/admin/code-auditor", icon: FileCode2, badge: "1-Prompt", badgeColor: "bg-teal-100 text-teal-800" },
         { name: "OWASP 2026 Cyber Security", path: "/admin/security-owasp", icon: ShieldCheck, badge: "2026 Spec", badgeColor: "bg-emerald-100 text-emerald-800" },
         { name: "CPU & Memory Process Monitor", path: "/admin/system-metrics", icon: Cpu, badge: "Real-Time", badgeColor: "bg-purple-100 text-purple-800" },
         { name: "AI Agent Command Hub", path: "/admin/ai-agents", icon: Bot, badge: "Fleet 7", badgeColor: "bg-purple-100 text-purple-800" },
