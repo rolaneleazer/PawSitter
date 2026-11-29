@@ -27,6 +27,7 @@ import { CorePagesQuickEditDrawer } from "./CorePagesQuickEditDrawer";
 import { resolveCorePageKey, useSiteConfig } from "../lib/SiteConfigContext";
 import { AuthModal } from "./AuthModal";
 import { MicroOnboardingCoachmarks } from "./MicroOnboardingCoachmarks";
+import { LiveChatWidget } from "./LiveChatWidget";
 
 export function Layout() {
   const { user, dbUser, loading, logout } = useAuth();
@@ -379,7 +380,7 @@ export function Layout() {
 
       {/* Admin Quick-Edit Toggle on Public Pages */}
       {isAdmin && !isAdminRoute && (
-        <div className="fixed bottom-20 md:bottom-6 right-5 z-40">
+        <div className="fixed bottom-36 md:bottom-20 right-5 z-40">
           <button
             type="button"
             id="open-site-quick-edit-btn"
@@ -396,6 +397,9 @@ export function Layout() {
           </button>
         </div>
       )}
+
+      {/* Public Live Chat Widget (Home & All Customer Pages) */}
+      {!isAdminRoute && <LiveChatWidget />}
 
       {/* Mobile Bottom Navigation Bar */}
       <nav

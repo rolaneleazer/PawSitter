@@ -4,7 +4,7 @@ import {
   LogIn, Sparkles, CheckCircle2, DollarSign, Bell, Radar, Coffee, Bot, 
   Menu, X, ChevronRight, ChevronLeft, Server, Zap, Lock, Share2, Smartphone, 
   FlaskConical, Activity, Wallet, Database, Tag, Search, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen,
-  Cpu
+  Cpu, MessageSquare, TrendingUp, Sliders
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useAuth } from "../lib/AuthContext";
@@ -37,6 +37,8 @@ export function AdminLayout({ children }: AdminLayoutProps = {}) {
     {
       groupTitle: "Virtual Office & Real-Time Ops",
       items: [
+        { name: "Live Chat Inbox", path: "/admin/live-inbox", icon: MessageSquare, badge: "Live", badgeColor: "bg-teal-100 text-teal-800" },
+        { name: "Customer CRM", path: "/admin/crm", icon: Users, badge: "Pipeline", badgeColor: "bg-emerald-100 text-emerald-800" },
         { name: "Virtual Office Floor Map", path: "/admin/command-center", icon: Radar, badge: "2.5D Live", badgeColor: "bg-purple-100 text-purple-800" },
         { name: "Sitter Activities", path: "/admin/activities", icon: CheckCircle2 },
         { name: "Coffee Maintenance", path: "/admin/coffee", icon: Coffee, badge: "₱150", badgeColor: "bg-amber-100 text-amber-800" },
@@ -46,6 +48,8 @@ export function AdminLayout({ children }: AdminLayoutProps = {}) {
     {
       groupTitle: "Governance & Monetization",
       items: [
+        { name: "Google Analytics, GSC & Trends", path: "/admin/google-hub", icon: TrendingUp, badge: "Unified", badgeColor: "bg-teal-100 text-teal-800" },
+        { name: "Centralized Setup & SMTP", path: "/admin/integrations-setup", icon: Sliders, badge: "Lark SMTP", badgeColor: "bg-emerald-100 text-emerald-800" },
         { name: "Sitter Payouts & Escrow", path: "/admin/payouts", icon: Wallet, badge: "Disburse", badgeColor: "bg-emerald-100 text-emerald-800" },
         { name: "Sitter Free Limit & Paywall", path: "/admin/sitter-paywall", icon: Lock, badge: "3-Cap", badgeColor: "bg-purple-100 text-purple-800" },
         { name: "Sitter Rates & Price Caps", path: "/admin/sitter-rates", icon: Tag, badge: "Policy", badgeColor: "bg-teal-100 text-teal-800" },

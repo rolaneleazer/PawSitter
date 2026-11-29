@@ -1,4 +1,5 @@
 import "dotenv/config";
+import http from "http";
 import express from "express";
 import path from "path";
 import { requireAuth } from "./src/middleware/auth.ts";
@@ -28,6 +29,17 @@ import {
   socialGrowthRouter,
   handleTrackedShortLinkRedirect,
 } from "./src/routes/socialGrowth.ts";
+import {
+  publicLiveChatRouter,
+  adminLiveInboxRouter,
+  adminCrmRouter,
+} from "./src/routes/liveChatCrm.ts";
+import {
+  publicIntegrationsRouter,
+  adminIntegrationsRouter,
+  adminGoogleHubRouter,
+} from "./src/routes/integrationsAndHub.ts";
+import { attachLiveChatWebSocketServer } from "./src/services/LiveChatCrmService.ts";
 import {
   loadAiVisibilitySettings,
   loadPublishedGuides,
@@ -1211,6 +1223,12 @@ app.get("/api/v1/office/status", (req, res) => {
 });
 
 app.get("/go/:code", handleTrackedShortLinkRedirect);
+app.use("/api/live-chat", publicLiveChatRouter);
+app.use("/api/public/integrations", publicIntegrationsRouter);
+app.use("/api/v1/admin/live-inbox", requireAuth, adminLiveInboxRouter);
+app.use("/api/v1/admin/crm", requireAuth, adminCrmRouter);
+app.use("/api/v1/admin/integrations", requireAuth, adminIntegrationsRouter);
+app.use("/api/v1/admin/google-hub", requireAuth, adminGoogleHubRouter);
 app.use("/api/v1/admin/social-growth", requireAuth, socialGrowthRouter);
 app.use("/api/v1/admin/ai-visibility", requireAuth, aiVisibilityRouter);
 app.use("/api/v1/admin", requireAuth, adminRouter);
@@ -1248,7 +1266,10 @@ export async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const httpServer = http.createServer(app);
+  attachLiveChatWebSocketServer(httpServer);
+
+  httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 }

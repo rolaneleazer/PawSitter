@@ -342,5 +342,71 @@ export async function bootstrapRemotePostgresSchema(pool: PoolAdapter | any): Pr
       "created_at" timestamp DEFAULT now(),
       "updated_at" timestamp DEFAULT now()
     );
+
+    CREATE TABLE IF NOT EXISTS "integration_settings" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "settings_json" jsonb NOT NULL,
+      "updated_by" text,
+      "updated_at" timestamp DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS "site_analytics_events" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "event_type" text NOT NULL DEFAULT 'pageview',
+      "page_path" text NOT NULL,
+      "referrer_host" text DEFAULT '',
+      "utm_source" text DEFAULT '',
+      "utm_medium" text DEFAULT '',
+      "utm_campaign" text DEFAULT '',
+      "device_type" text DEFAULT 'desktop',
+      "session_hash" text NOT NULL DEFAULT '',
+      "created_at" timestamp DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS "google_trends_snapshots" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "geo" text NOT NULL DEFAULT 'PH',
+      "snapshot_json" jsonb NOT NULL,
+      "created_by" text DEFAULT 'admin',
+      "created_at" timestamp DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS "crm_contacts" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "full_name" text NOT NULL,
+      "mobile_number" text NOT NULL DEFAULT '',
+      "email" text NOT NULL UNIQUE,
+      "interest" text NOT NULL DEFAULT 'Pet Boarding',
+      "stage" text NOT NULL DEFAULT 'NEW',
+      "source" text NOT NULL DEFAULT 'LIVE_CHAT',
+      "notes" text DEFAULT '',
+      "tags" jsonb NOT NULL DEFAULT '[]'::jsonb,
+      "created_at" timestamp DEFAULT now(),
+      "updated_at" timestamp DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS "chat_conversations" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "crm_contact_id" integer NOT NULL REFERENCES "crm_contacts"("id") ON DELETE CASCADE,
+      "visitor_token_hash" text NOT NULL,
+      "interest" text NOT NULL DEFAULT 'Pet Boarding',
+      "status" text NOT NULL DEFAULT 'WAITING_ADMIN',
+      "unread_admin_count" integer NOT NULL DEFAULT 1,
+      "page_path" text DEFAULT '/',
+      "last_message_preview" text DEFAULT '',
+      "last_message_at" timestamp DEFAULT now(),
+      "last_email_notified_at" timestamp,
+      "email_notification_status" text DEFAULT 'PENDING',
+      "created_at" timestamp DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS "chat_messages" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "conversation_id" integer NOT NULL REFERENCES "chat_conversations"("id") ON DELETE CASCADE,
+      "sender_role" text NOT NULL,
+      "sender_name" text NOT NULL,
+      "body" text NOT NULL,
+      "created_at" timestamp DEFAULT now()
+    );
   `);
 }

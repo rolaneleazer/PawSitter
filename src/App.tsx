@@ -8,6 +8,7 @@ import { HomePageProvider } from "./lib/HomePageContext";
 import { SiteConfigProvider } from "./lib/SiteConfigContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { SeoHeadManager } from "./components/SeoHeadManager";
+import { PublicAnalyticsInjector } from "./components/PublicAnalyticsInjector";
 
 import { Layout } from "./components/Layout";
 import { AdminLayout } from "./components/AdminLayout";
@@ -63,6 +64,10 @@ import { AdminSocialGrowthPage } from "./pages/AdminSocialGrowthPage";
 import { ReviewsFeedbackCenterPage } from "./pages/ReviewsFeedbackCenterPage";
 import { AdminSystemMetricsPage } from "./pages/AdminSystemMetricsPage";
 import { AdminOwaspSecurityPage } from "./pages/AdminOwaspSecurityPage";
+import { AdminLiveInboxPage } from "./pages/AdminLiveInboxPage";
+import { AdminCrmPage } from "./pages/AdminCrmPage";
+import { AdminGoogleHubPage } from "./pages/AdminGoogleHubPage";
+import { AdminIntegrationsSetupPage } from "./pages/AdminIntegrationsSetupPage";
 
 export default function App() {
   return (
@@ -75,6 +80,7 @@ export default function App() {
                 <ToastProvider>
                   <BrowserRouter>
                     <SeoHeadManager />
+                    <PublicAnalyticsInjector />
                     <Routes>
                     <Route path="/" element={<Layout />}>
                       <Route index element={<LandingPage />} />
@@ -229,6 +235,10 @@ export default function App() {
                         <Route path="sitter-rates" element={<AdminSitterRatesPage />} />
                         <Route path="sitter-paywall" element={<AdminSitterPaywallPage />} />
                         <Route path="referrals" element={<AdminReferralsPage />} />
+                        <Route path="live-inbox" element={<AdminLiveInboxPage />} />
+                        <Route path="crm" element={<AdminCrmPage />} />
+                        <Route path="google-hub" element={<AdminGoogleHubPage />} />
+                        <Route path="integrations-setup" element={<AdminIntegrationsSetupPage />} />
                         <Route path="google-analytics" element={<AdminGoogleAnalyticsPage />} />
                         <Route path="search-console" element={<AdminSearchConsolePage />} />
                         <Route path="ai-visibility" element={<AdminAiVisibilityPage />} />
