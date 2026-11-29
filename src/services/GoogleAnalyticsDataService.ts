@@ -3,6 +3,7 @@ import { loadIntegrationSettings } from "./CentralizedIntegrationsService.ts";
 import { resolveVaultSecret } from "./EncryptedVaultService.ts";
 import type {
   Ga4AcquisitionReport,
+  Ga4CampaignRow,
   Ga4ChannelRow,
   Ga4CityRow,
   Ga4ConnectionInfo,
@@ -14,17 +15,22 @@ import type {
   Ga4DemographicSlice,
   Ga4DemographicsReport,
   Ga4EventRow,
+  Ga4FirstUserChannelRow,
+  Ga4LandingPageRow,
   Ga4OverviewMetrics,
   Ga4PageRow,
+  Ga4PlatformDeviceRow,
   Ga4RealtimeSnapshot,
   Ga4ReferrerRow,
-  Ga4CampaignRow,
+  Ga4RetentionCohortRow,
+  Ga4RetentionReport,
   Ga4SourceMediumRow,
   Ga4TagConfig,
   Ga4TagDiagnosticCheck,
   Ga4TagDiagnostics,
   Ga4TechSlice,
   Ga4TechnologyReport,
+  Ga4WeeklyLoyaltyPoint,
   PureGa4DashboardResponse,
   PureGa4HubSummary,
 } from "../lib/googleAnalyticsTypes.ts";
@@ -518,24 +524,159 @@ export function buildGa4TagDiagnostics(
   };
 }
 
-function getDateRangeSpec(rawRange: string | undefined): {
+function toIsoDateUtc(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function addDaysUtc(base: Date, deltaDays: number): Date {
+  const next = new Date(base.getTime());
+  next.setUTCDate(next.getUTCDate() + deltaDays);
+  return next;
+}
+
+function isValidIsoDate(val: string | undefined): val is string {
+  if (!val || !/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
+  const d = new Date(`${val}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && toIsoDateUtc(d) === val;
+}
+
+function getDateRangeSpec(
+  rawRange: string | undefined,
+  customStart?: string,
+  customEnd?: string
+): {
   key: Ga4DateRangeKey;
   label: string;
   startDate: string;
   endDate: string;
+  resolvedStartDate: string;
+  resolvedEndDate: string;
 } {
+  const now = new Date();
+  const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const todayIso = toIsoDateUtc(todayUtc);
+
+  if (rawRange === "custom" && isValidIsoDate(customStart) && isValidIsoDate(customEnd)) {
+    const startMs = Date.parse(`${customStart}T00:00:00Z`);
+    const endMs = Date.parse(`${customEnd}T00:00:00Z`);
+    const safeStart = startMs <= endMs ? customStart : customEnd;
+    const safeEnd = startMs <= endMs ? customEnd : customStart;
+    // Cap custom queries to 366 days for API stability
+    const diffDays = Math.round((Date.parse(`${safeEnd}T00:00:00Z`) - Date.parse(`${safeStart}T00:00:00Z`)) / 86_400_000);
+    const boundedStart = diffDays > 366 ? toIsoDateUtc(addDaysUtc(new Date(`${safeEnd}T00:00:00Z`), -366)) : safeStart;
+    return {
+      key: "custom",
+      label: "Custom Range",
+      startDate: boundedStart,
+      endDate: safeEnd,
+      resolvedStartDate: boundedStart,
+      resolvedEndDate: safeEnd,
+    };
+  }
+
   switch (rawRange) {
+    case "today":
+      return {
+        key: "today",
+        label: "Today",
+        startDate: "today",
+        endDate: "today",
+        resolvedStartDate: todayIso,
+        resolvedEndDate: todayIso,
+      };
+    case "yesterday": {
+      const yIso = toIsoDateUtc(addDaysUtc(todayUtc, -1));
+      return {
+        key: "yesterday",
+        label: "Yesterday",
+        startDate: "yesterday",
+        endDate: "yesterday",
+        resolvedStartDate: yIso,
+        resolvedEndDate: yIso,
+      };
+    }
     case "7d":
-      return { key: "7d", label: "Last 7 Days", startDate: "7daysAgo", endDate: "today" };
+      return {
+        key: "7d",
+        label: "Last 7 Days",
+        startDate: "6daysAgo",
+        endDate: "today",
+        resolvedStartDate: toIsoDateUtc(addDaysUtc(todayUtc, -6)),
+        resolvedEndDate: todayIso,
+      };
     case "14d":
-      return { key: "14d", label: "Last 14 Days", startDate: "14daysAgo", endDate: "today" };
+      return {
+        key: "14d",
+        label: "Last 14 Days",
+        startDate: "13daysAgo",
+        endDate: "today",
+        resolvedStartDate: toIsoDateUtc(addDaysUtc(todayUtc, -13)),
+        resolvedEndDate: todayIso,
+      };
     case "28d":
-      return { key: "28d", label: "Last 28 Days", startDate: "28daysAgo", endDate: "today" };
+      return {
+        key: "28d",
+        label: "Last 28 Days",
+        startDate: "27daysAgo",
+        endDate: "today",
+        resolvedStartDate: toIsoDateUtc(addDaysUtc(todayUtc, -27)),
+        resolvedEndDate: todayIso,
+      };
+    case "this_month": {
+      const firstOfMonth = toIsoDateUtc(new Date(Date.UTC(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth(), 1)));
+      return {
+        key: "this_month",
+        label: "This Month",
+        startDate: firstOfMonth,
+        endDate: todayIso,
+        resolvedStartDate: firstOfMonth,
+        resolvedEndDate: todayIso,
+      };
+    }
+    case "last_month": {
+      const firstOfLastMonth = new Date(Date.UTC(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth() - 1, 1));
+      const lastOfLastMonth = new Date(Date.UTC(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth(), 0));
+      const sIso = toIsoDateUtc(firstOfLastMonth);
+      const eIso = toIsoDateUtc(lastOfLastMonth);
+      return {
+        key: "last_month",
+        label: "Last Month",
+        startDate: sIso,
+        endDate: eIso,
+        resolvedStartDate: sIso,
+        resolvedEndDate: eIso,
+      };
+    }
+    case "this_year": {
+      const firstOfYear = `${todayUtc.getUTCFullYear()}-01-01`;
+      return {
+        key: "this_year",
+        label: "This Year",
+        startDate: firstOfYear,
+        endDate: todayIso,
+        resolvedStartDate: firstOfYear,
+        resolvedEndDate: todayIso,
+      };
+    }
     case "90d":
-      return { key: "90d", label: "Last 90 Days", startDate: "90daysAgo", endDate: "today" };
+      return {
+        key: "90d",
+        label: "Last 90 Days",
+        startDate: "89daysAgo",
+        endDate: "today",
+        resolvedStartDate: toIsoDateUtc(addDaysUtc(todayUtc, -89)),
+        resolvedEndDate: todayIso,
+      };
     case "30d":
     default:
-      return { key: "30d", label: "Last 30 Days", startDate: "30daysAgo", endDate: "today" };
+      return {
+        key: "30d",
+        label: "Last 30 Days",
+        startDate: "29daysAgo",
+        endDate: "today",
+        resolvedStartDate: toIsoDateUtc(addDaysUtc(todayUtc, -29)),
+        resolvedEndDate: todayIso,
+      };
   }
 }
 
@@ -556,6 +697,58 @@ function formatGa4DateLabel(yyyymmdd: string): string {
   const day = Number(yyyymmdd.slice(6, 8));
   const d = new Date(Date.UTC(year, month, day));
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+function formatGa4IsoDate(yyyymmdd: string): string {
+  if (!/^\d{8}$/.test(yyyymmdd)) return yyyymmdd;
+  return `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}`;
+}
+
+function isAiSearchReferrer(ref: string): boolean {
+  return /(chatgpt\.com|chat\.openai\.com|openai\.com|perplexity\.ai|claude\.ai|gemini\.google\.com|aistudio\.google\.com|copilot\.microsoft\.com|you\.com|phind\.com|poe\.com|deepseek\.com)/i.test(
+    ref
+  );
+}
+
+function capitalizeWord(raw: string): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return "Unknown";
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+}
+
+function buildWeeklyCohortsSpec(): Array<{
+  name: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+}> {
+  const now = new Date();
+  const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  // Build 6 consecutive 7-day cohorts from oldest (5 weeks ago) to current week
+  const cohorts: Array<{ name: string; label: string; startDate: string; endDate: string }> = [];
+  for (let i = 5; i >= 0; i--) {
+    const end = addDaysUtc(todayUtc, -i * 7);
+    const start = addDaysUtc(end, -6);
+    const startIso = toIsoDateUtc(start);
+    const endIso = toIsoDateUtc(end);
+    const shortStart = start.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+    const shortEnd = end.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+    cohorts.push({
+      name: `cohort_${5 - i}`,
+      label: `${shortStart} – ${shortEnd}`,
+      startDate: startIso,
+      endDate: endIso,
+    });
+  }
+  return cohorts;
 }
 
 function round1(n: number): number {
@@ -712,10 +905,12 @@ export async function testGa4DataApiConnection(
 export async function fetchPureGa4Dashboard(
   rangeInput?: string,
   oauthAccessToken?: string,
-  googleAccountEmail?: string | null
+  googleAccountEmail?: string | null,
+  customStartDate?: string,
+  customEndDate?: string
 ): Promise<PureGa4DashboardResponse> {
   const startedAt = Date.now();
-  const rangeSpec = getDateRangeSpec(rangeInput);
+  const rangeSpec = getDateRangeSpec(rangeInput, customStartDate, customEndDate);
   const runtime = await resolveGa4RuntimeConfig();
   const useOAuth = Boolean(oauthAccessToken);
   const credentialSource: Ga4CredentialSource = useOAuth ? "GOOGLE_OAUTH" : runtime.credentialSource;
@@ -737,6 +932,8 @@ export async function fetchPureGa4Dashboard(
     rangeLabel: rangeSpec.label,
     startDate: rangeSpec.startDate,
     endDate: rangeSpec.endDate,
+    resolvedStartDate: rangeSpec.resolvedStartDate,
+    resolvedEndDate: rangeSpec.resolvedEndDate,
     fetchedAt: new Date().toISOString(),
     latencyMs: Date.now() - startedAt,
     errorCode: null,
@@ -759,6 +956,7 @@ export async function fetchPureGa4Dashboard(
       acquisition: null,
       technology: null,
       contentAndEvents: null,
+      retention: null,
       reportWarnings: [],
     };
   }
@@ -781,6 +979,7 @@ export async function fetchPureGa4Dashboard(
       acquisition: null,
       technology: null,
       contentAndEvents: null,
+      retention: null,
       reportWarnings: [],
     };
   }
@@ -811,6 +1010,7 @@ export async function fetchPureGa4Dashboard(
       acquisition: null,
       technology: null,
       contentAndEvents: null,
+      retention: null,
       reportWarnings: [],
     };
   }
@@ -873,9 +1073,12 @@ export async function fetchPureGa4Dashboard(
       acquisition: null,
       technology: null,
       contentAndEvents: null,
+      retention: null,
       reportWarnings: [],
     };
   }
+
+  const weeklyCohortsMeta = buildWeeklyCohortsSpec();
 
   // Run all remaining GA4 reports in isolated parallel queries so Google Signals thresholding
   // or dimension-specific incompatibilities never break the dashboard.
@@ -895,9 +1098,10 @@ export async function fetchPureGa4Dashboard(
             { name: "screenPageViews" },
             { name: "engagedSessions" },
             { name: "eventCount" },
+            { name: "keyEvents" },
           ],
           orderBys: [{ dimension: { dimensionName: "date" } }],
-          limit: 100,
+          limit: 400,
         },
         actorLabel
       ),
@@ -1038,6 +1242,20 @@ export async function fetchPureGa4Dashboard(
         },
         actorLabel
       ),
+    firstUserChannels: () =>
+      runGa4Endpoint(
+        "runReport",
+        propertyId,
+        accessToken,
+        {
+          dateRanges,
+          dimensions: [{ name: "firstUserPrimaryChannelGroup" }],
+          metrics: [{ name: "newUsers" }, { name: "activeUsers" }, { name: "sessions" }],
+          orderBys: [{ metric: { metricName: "newUsers" }, desc: true }],
+          limit: 15,
+        },
+        actorLabel
+      ),
     channels: () =>
       runGa4Endpoint(
         "runReport",
@@ -1051,6 +1269,7 @@ export async function fetchPureGa4Dashboard(
             { name: "activeUsers" },
             { name: "engagementRate" },
             { name: "keyEvents" },
+            { name: "newUsers" },
           ],
           orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
           limit: 15,
@@ -1194,6 +1413,41 @@ export async function fetchPureGa4Dashboard(
         },
         actorLabel
       ),
+    platformDevices: () =>
+      runGa4Endpoint(
+        "runReport",
+        propertyId,
+        accessToken,
+        {
+          dateRanges,
+          dimensions: [{ name: "platform" }, { name: "deviceCategory" }],
+          metrics: [{ name: "activeUsers" }, { name: "sessions" }],
+          orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
+          limit: 12,
+        },
+        actorLabel
+      ),
+    landingPages: () =>
+      runGa4Endpoint(
+        "runReport",
+        propertyId,
+        accessToken,
+        {
+          dateRanges,
+          dimensions: [{ name: "landingPagePlusQueryString" }],
+          metrics: [
+            { name: "sessions" },
+            { name: "activeUsers" },
+            { name: "newUsers" },
+            { name: "engagementRate" },
+            { name: "averageSessionDuration" },
+            { name: "keyEvents" },
+          ],
+          orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
+          limit: 25,
+        },
+        actorLabel
+      ),
     events: () =>
       runGa4Endpoint(
         "runReport",
@@ -1205,6 +1459,44 @@ export async function fetchPureGa4Dashboard(
           metrics: [{ name: "eventCount" }, { name: "totalUsers" }, { name: "keyEvents" }],
           orderBys: [{ metric: { metricName: "eventCount" }, desc: true }],
           limit: 30,
+        },
+        actorLabel
+      ),
+    retentionCohorts: () =>
+      runGa4Endpoint(
+        "runReport",
+        propertyId,
+        accessToken,
+        {
+          cohortSpec: {
+            cohorts: weeklyCohortsMeta.map((c) => ({
+              name: c.name,
+              dimension: "firstSessionDate",
+              dateRange: { startDate: c.startDate, endDate: c.endDate },
+            })),
+            cohortsRange: {
+              granularity: "WEEKLY",
+              startOffset: 0,
+              endOffset: 5,
+            },
+          },
+          dimensions: [{ name: "cohort" }, { name: "cohortNthWeek" }],
+          metrics: [{ name: "cohortActiveUsers" }, { name: "cohortTotalUsers" }],
+          limit: 100,
+        },
+        actorLabel
+      ),
+    weeklyLoyalty: () =>
+      runGa4Endpoint(
+        "runReport",
+        propertyId,
+        accessToken,
+        {
+          dateRanges: [{ startDate: "41daysAgo", endDate: "today" }],
+          dimensions: [{ name: "yearWeek" }, { name: "newVsReturning" }],
+          metrics: [{ name: "activeUsers" }],
+          orderBys: [{ dimension: { dimensionName: "yearWeek" } }],
+          limit: 40,
         },
         actorLabel
       ),
@@ -1255,12 +1547,16 @@ export async function fetchPureGa4Dashboard(
     avgEngagementTimePerUserSec: activeUsers > 0 ? Math.round(totalEngagementDurationSec / activeUsers) : 0,
     eventCount,
     keyEvents,
+    keyEventRatePct: toPct(keyEvents, sessions),
   };
 
-  const dailyTrend: Ga4DailyTrendPoint[] = (reportMap.daily.rows || []).map((row) => {
+  const dailyByIso = new Map<string, Ga4DailyTrendPoint>();
+  for (const row of reportMap.daily.rows || []) {
     const rawDate = dimVal(row, 0, "");
-    return {
+    const isoDate = formatGa4IsoDate(rawDate);
+    dailyByIso.set(isoDate, {
       rawDate,
+      isoDate,
       label: formatGa4DateLabel(rawDate),
       activeUsers: metNum(row, 0),
       newUsers: metNum(row, 1),
@@ -1268,8 +1564,41 @@ export async function fetchPureGa4Dashboard(
       screenPageViews: metNum(row, 3),
       engagedSessions: metNum(row, 4),
       eventCount: metNum(row, 5),
-    };
-  });
+      keyEvents: metNum(row, 6),
+    });
+  }
+
+  // Zero-fill continuous calendar days for ranges <= 95 days so daily bar charts align seamlessly
+  const dailyTrend: Ga4DailyTrendPoint[] = [];
+  const startDt = new Date(`${rangeSpec.resolvedStartDate}T00:00:00Z`);
+  const endDt = new Date(`${rangeSpec.resolvedEndDate}T00:00:00Z`);
+  const spanDays = Math.round((endDt.getTime() - startDt.getTime()) / 86_400_000);
+  if (dailyByIso.size > 0 && spanDays >= 0 && spanDays <= 95) {
+    for (let offset = 0; offset <= spanDays; offset++) {
+      const d = addDaysUtc(startDt, offset);
+      const iso = toIsoDateUtc(d);
+      const existing = dailyByIso.get(iso);
+      if (existing) {
+        dailyTrend.push(existing);
+      } else {
+        const yyyymmdd = iso.replace(/-/g, "");
+        dailyTrend.push({
+          rawDate: yyyymmdd,
+          isoDate: iso,
+          label: formatGa4DateLabel(yyyymmdd),
+          activeUsers: 0,
+          newUsers: 0,
+          sessions: 0,
+          screenPageViews: 0,
+          engagedSessions: 0,
+          eventCount: 0,
+          keyEvents: 0,
+        });
+      }
+    }
+  } else {
+    dailyTrend.push(...Array.from(dailyByIso.values()));
+  }
 
   // 2. Realtime Snapshot
   const rtRow = reportMap.rtTotals.rows?.[0] || {};
@@ -1366,6 +1695,19 @@ export async function fetchPureGa4Dashboard(
   };
 
   // 4. Acquisition
+  const firstUserChannelRows = reportMap.firstUserChannels.rows || [];
+  const totalFirstUserNew = firstUserChannelRows.reduce((s, r) => s + metNum(r, 0), 0);
+  const firstUserChannels: Ga4FirstUserChannelRow[] = firstUserChannelRows.map((r) => {
+    const nu = metNum(r, 0);
+    return {
+      channel: dimVal(r, 0, "Unassigned"),
+      newUsers: nu,
+      activeUsers: metNum(r, 1),
+      sessions: metNum(r, 2),
+      sharePct: toPct(nu, totalFirstUserNew),
+    };
+  });
+
   const channelRows = reportMap.channels.rows || [];
   const totalChannelSessions = channelRows.reduce((s, r) => s + metNum(r, 0), 0);
   const channels: Ga4ChannelRow[] = channelRows.map((r) => {
@@ -1376,6 +1718,7 @@ export async function fetchPureGa4Dashboard(
       activeUsers: metNum(r, 1),
       engagementRatePct: round1(metNum(r, 2) * 100),
       keyEvents: metNum(r, 3),
+      newUsers: metNum(r, 4),
       sharePct: toPct(sess, totalChannelSessions),
     };
   });
@@ -1388,14 +1731,18 @@ export async function fetchPureGa4Dashboard(
     keyEvents: metNum(r, 3),
   }));
 
-  const referrers: Ga4ReferrerRow[] = (reportMap.referrers.rows || [])
-    .map((r) => ({
-      referrer: dimVal(r, 0, "(direct / none)"),
+  const referrers: Ga4ReferrerRow[] = (reportMap.referrers.rows || []).map((r) => {
+    const rawRef = r.dimensionValues?.[0]?.value?.trim() || "";
+    const normalized =
+      !rawRef || rawRef === "(not set)" || rawRef === "(direct)" ? "direct" : rawRef;
+    return {
+      referrer: normalized,
       sessions: metNum(r, 0),
       activeUsers: metNum(r, 1),
       screenPageViews: metNum(r, 2),
-    }))
-    .filter((r) => r.referrer !== "(not set)");
+      isAiSearch: normalized !== "direct" && isAiSearchReferrer(normalized),
+    };
+  });
 
   const campaigns: Ga4CampaignRow[] = (reportMap.campaigns.rows || []).map((r) => ({
     campaign: dimVal(r, 0, "(organic / direct)"),
@@ -1406,6 +1753,7 @@ export async function fetchPureGa4Dashboard(
   }));
 
   const acquisition: Ga4AcquisitionReport = {
+    firstUserChannels,
     channels,
     sourceMediums,
     referrers,
@@ -1428,7 +1776,24 @@ export async function fetchPureGa4Dashboard(
     });
   };
 
+  const platDevRows = reportMap.platformDevices.rows || [];
+  const totalPlatDevUsers = platDevRows.reduce((s, r) => s + metNum(r, 0), 0);
+  const platformDevices: Ga4PlatformDeviceRow[] = platDevRows.map((r) => {
+    const platform = capitalizeWord(dimVal(r, 0, "Web"));
+    const deviceCategory = capitalizeWord(dimVal(r, 1, "Desktop"));
+    const u = metNum(r, 0);
+    return {
+      platform,
+      deviceCategory,
+      label: `${platform} · ${deviceCategory}`,
+      activeUsers: u,
+      sessions: metNum(r, 1),
+      sharePct: toPct(u, totalPlatDevUsers),
+    };
+  });
+
   const technology: Ga4TechnologyReport = {
+    platformDevices,
     devices: mapTechSlices(reportMap.devices.rows),
     platforms: mapTechSlices(reportMap.platforms.rows),
     operatingSystems: mapTechSlices(reportMap.os.rows),
@@ -1436,7 +1801,7 @@ export async function fetchPureGa4Dashboard(
     screenResolutions: mapTechSlices(reportMap.screens.rows),
   };
 
-  // 6. Pages, Engagement Time, Clicks & Key Events
+  // 6. Pages, Landing Pages, Engagement Time, Clicks & Key Events
   const pageRows = reportMap.pages.rows || [];
   const totalPageViewsSum = pageRows.reduce((s, r) => s + metNum(r, 0), 0);
   const pages: Ga4PageRow[] = pageRows.map((r) => {
@@ -1454,6 +1819,16 @@ export async function fetchPureGa4Dashboard(
       sharePct: toPct(views, totalPageViewsSum),
     };
   });
+
+  const landingPages: Ga4LandingPageRow[] = (reportMap.landingPages.rows || []).map((r) => ({
+    landingPage: dimVal(r, 0, "/"),
+    sessions: metNum(r, 0),
+    activeUsers: metNum(r, 1),
+    newUsers: metNum(r, 2),
+    engagementRatePct: round1(metNum(r, 3) * 100),
+    avgSessionDurationSec: Math.round(metNum(r, 4)),
+    keyEvents: metNum(r, 5),
+  }));
 
   const events: Ga4EventRow[] = (reportMap.events.rows || []).map((r) => {
     const eventName = dimVal(r, 0);
@@ -1480,9 +1855,89 @@ export async function fetchPureGa4Dashboard(
 
   const contentAndEvents: Ga4ContentAndEventsReport = {
     pages,
+    landingPages,
     events,
     totalClicksAndInteractions,
     totalKeyEvents,
+  };
+
+  // 7. 6-Week Retention Cohorts & Weekly New vs Returning Loyalty
+  const cohortCellsByName = new Map<
+    string,
+    { totalUsers: number; byOffset: Map<number, number> }
+  >();
+  for (const row of reportMap.retentionCohorts.rows || []) {
+    const cName = dimVal(row, 0, "");
+    const nthRaw = dimVal(row, 1, "0");
+    const offset = Number.parseInt(nthRaw.replace(/[^\d]/g, ""), 10);
+    if (!cName || !Number.isFinite(offset) || offset < 0 || offset > 5) continue;
+    const active = metNum(row, 0);
+    const total = metNum(row, 1);
+    const entry = cohortCellsByName.get(cName) || { totalUsers: 0, byOffset: new Map<number, number>() };
+    if (total > entry.totalUsers) entry.totalUsers = total;
+    if (offset === 0 && active > entry.totalUsers) entry.totalUsers = active;
+    entry.byOffset.set(offset, active);
+    cohortCellsByName.set(cName, entry);
+  }
+
+  const cohorts: Ga4RetentionCohortRow[] = weeklyCohortsMeta.map((meta, idx) => {
+    const bucket = cohortCellsByName.get(meta.name);
+    const initialUsers = bucket?.totalUsers || bucket?.byOffset.get(0) || 0;
+    const maxWeeksAvailable = Math.min(5, 5 - idx);
+    const weeks = [];
+    for (let w = 0; w <= maxWeeksAvailable; w++) {
+      const active = bucket?.byOffset.get(w) ?? 0;
+      weeks.push({
+        weekOffset: w,
+        activeUsers: active,
+        retentionPct: initialUsers > 0 ? toPct(active, initialUsers) : 0,
+      });
+    }
+    return {
+      cohortName: meta.name,
+      label: meta.label,
+      startDate: meta.startDate,
+      endDate: meta.endDate,
+      initialUsers,
+      weeks,
+    };
+  });
+
+  const loyaltyByWeek = new Map<string, { newUsers: number; returningUsers: number }>();
+  for (const row of reportMap.weeklyLoyalty.rows || []) {
+    const yw = dimVal(row, 0, "");
+    const seg = dimVal(row, 1, "").toLowerCase();
+    const u = metNum(row, 0);
+    if (!yw) continue;
+    const entry = loyaltyByWeek.get(yw) || { newUsers: 0, returningUsers: 0 };
+    if (seg === "new") entry.newUsers += u;
+    else if (seg === "returning") entry.returningUsers += u;
+    loyaltyByWeek.set(yw, entry);
+  }
+
+  const weeklyLoyalty: Ga4WeeklyLoyaltyPoint[] = Array.from(loyaltyByWeek.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-6)
+    .map(([yearWeek, counts]) => {
+      const total = counts.newUsers + counts.returningUsers;
+      const weekNum = yearWeek.length >= 6 ? `W${yearWeek.slice(4)}` : yearWeek;
+      return {
+        yearWeek,
+        label: weekNum,
+        newUsers: counts.newUsers,
+        returningUsers: counts.returningUsers,
+        totalUsers: total,
+        returningSharePct: toPct(counts.returningUsers, total),
+      };
+    });
+
+  const hasAnyCohortActivity = cohorts.some((c) => c.initialUsers > 0);
+  const retention: Ga4RetentionReport = {
+    cohorts,
+    weeklyLoyalty,
+    retentionNotice: hasAnyCohortActivity
+      ? null
+      : "GA4 returned 0 weekly cohort users for the last 6 weeks. Cohorts populate automatically once visitors record first-session activity over multiple weeks.",
   };
 
   return {
@@ -1507,6 +1962,7 @@ export async function fetchPureGa4Dashboard(
     acquisition,
     technology,
     contentAndEvents,
+    retention,
     reportWarnings,
   };
 }

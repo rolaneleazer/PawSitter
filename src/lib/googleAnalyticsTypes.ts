@@ -1,4 +1,15 @@
-export type Ga4DateRangeKey = "7d" | "14d" | "28d" | "30d" | "90d";
+export type Ga4DateRangeKey =
+  | "today"
+  | "yesterday"
+  | "7d"
+  | "14d"
+  | "28d"
+  | "30d"
+  | "this_month"
+  | "last_month"
+  | "this_year"
+  | "90d"
+  | "custom";
 
 export type Ga4CredentialSource = "GOOGLE_OAUTH" | "VAULT" | "ENV" | "NONE";
 
@@ -16,6 +27,8 @@ export interface Ga4ConnectionInfo {
   rangeLabel: string;
   startDate: string;
   endDate: string;
+  resolvedStartDate: string;
+  resolvedEndDate: string;
   fetchedAt: string;
   latencyMs: number;
   errorCode?: string | null;
@@ -78,10 +91,12 @@ export interface Ga4OverviewMetrics {
   avgEngagementTimePerUserSec: number;
   eventCount: number;
   keyEvents: number;
+  keyEventRatePct: number;
 }
 
 export interface Ga4DailyTrendPoint {
   rawDate: string;
+  isoDate: string;
   label: string;
   activeUsers: number;
   newUsers: number;
@@ -89,6 +104,7 @@ export interface Ga4DailyTrendPoint {
   screenPageViews: number;
   engagedSessions: number;
   eventCount: number;
+  keyEvents: number;
 }
 
 export interface Ga4CountryRow {
@@ -127,10 +143,19 @@ export interface Ga4DemographicsReport {
 
 export interface Ga4ChannelRow {
   channel: string;
+  newUsers: number;
   sessions: number;
   activeUsers: number;
   engagementRatePct: number;
   keyEvents: number;
+  sharePct: number;
+}
+
+export interface Ga4FirstUserChannelRow {
+  channel: string;
+  newUsers: number;
+  activeUsers: number;
+  sessions: number;
   sharePct: number;
 }
 
@@ -147,6 +172,7 @@ export interface Ga4ReferrerRow {
   sessions: number;
   activeUsers: number;
   screenPageViews: number;
+  isAiSearch: boolean;
 }
 
 export interface Ga4CampaignRow {
@@ -158,6 +184,7 @@ export interface Ga4CampaignRow {
 }
 
 export interface Ga4AcquisitionReport {
+  firstUserChannels: Ga4FirstUserChannelRow[];
   channels: Ga4ChannelRow[];
   sourceMediums: Ga4SourceMediumRow[];
   referrers: Ga4ReferrerRow[];
@@ -172,7 +199,17 @@ export interface Ga4TechSlice {
   sharePct: number;
 }
 
+export interface Ga4PlatformDeviceRow {
+  platform: string;
+  deviceCategory: string;
+  label: string;
+  activeUsers: number;
+  sessions: number;
+  sharePct: number;
+}
+
 export interface Ga4TechnologyReport {
+  platformDevices: Ga4PlatformDeviceRow[];
   devices: Ga4TechSlice[];
   platforms: Ga4TechSlice[];
   operatingSystems: Ga4TechSlice[];
@@ -191,6 +228,16 @@ export interface Ga4PageRow {
   sharePct: number;
 }
 
+export interface Ga4LandingPageRow {
+  landingPage: string;
+  sessions: number;
+  activeUsers: number;
+  newUsers: number;
+  engagementRatePct: number;
+  avgSessionDurationSec: number;
+  keyEvents: number;
+}
+
 export interface Ga4EventRow {
   eventName: string;
   eventCount: number;
@@ -202,9 +249,40 @@ export interface Ga4EventRow {
 
 export interface Ga4ContentAndEventsReport {
   pages: Ga4PageRow[];
+  landingPages: Ga4LandingPageRow[];
   events: Ga4EventRow[];
   totalClicksAndInteractions: number;
   totalKeyEvents: number;
+}
+
+export interface Ga4RetentionCohortCell {
+  weekOffset: number;
+  activeUsers: number;
+  retentionPct: number;
+}
+
+export interface Ga4RetentionCohortRow {
+  cohortName: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  initialUsers: number;
+  weeks: Ga4RetentionCohortCell[];
+}
+
+export interface Ga4WeeklyLoyaltyPoint {
+  yearWeek: string;
+  label: string;
+  newUsers: number;
+  returningUsers: number;
+  totalUsers: number;
+  returningSharePct: number;
+}
+
+export interface Ga4RetentionReport {
+  cohorts: Ga4RetentionCohortRow[];
+  weeklyLoyalty: Ga4WeeklyLoyaltyPoint[];
+  retentionNotice: string | null;
 }
 
 export interface PureGa4DashboardResponse {
@@ -221,6 +299,7 @@ export interface PureGa4DashboardResponse {
   acquisition: Ga4AcquisitionReport | null;
   technology: Ga4TechnologyReport | null;
   contentAndEvents: Ga4ContentAndEventsReport | null;
+  retention: Ga4RetentionReport | null;
   reportWarnings: string[];
 }
 

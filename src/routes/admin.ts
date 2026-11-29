@@ -1717,14 +1717,22 @@ adminRouter.put("/google-connect/selections", requireRole(["ADMIN"]), async (req
   }
 });
 
-// GET /api/v1/admin/google-analytics?range=30d
+// GET /api/v1/admin/google-analytics?range=14d&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
 adminRouter.get("/google-analytics", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
-    const range = typeof req.query.range === "string" ? req.query.range : "30d";
+    const range = typeof req.query.range === "string" ? req.query.range : "14d";
+    const startDate = typeof req.query.startDate === "string" ? req.query.startDate : undefined;
+    const endDate = typeof req.query.endDate === "string" ? req.query.endDate : undefined;
     const { extractGoogleOAuthContext } = await import("../services/GoogleAccountConnectorService.ts");
     const { fetchPureGa4Dashboard } = await import("../services/GoogleAnalyticsDataService.ts");
     const { oauthAccessToken, googleAccountEmail } = extractGoogleOAuthContext(req);
-    const dashboard = await fetchPureGa4Dashboard(range, oauthAccessToken, googleAccountEmail);
+    const dashboard = await fetchPureGa4Dashboard(
+      range,
+      oauthAccessToken,
+      googleAccountEmail,
+      startDate,
+      endDate
+    );
     res.json(dashboard);
   } catch (error: any) {
     res.status(500).json({
