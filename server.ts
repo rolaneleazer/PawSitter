@@ -25,6 +25,10 @@ import { krawlRouter, handleDecoyEnv, handleDecoyBackup } from "./src/routes/kra
 import { reviewsRouter } from "./src/routes/reviews.ts";
 import { aiVisibilityRouter } from "./src/routes/aiVisibility.ts";
 import {
+  socialGrowthRouter,
+  handleTrackedShortLinkRedirect,
+} from "./src/routes/socialGrowth.ts";
+import {
   loadAiVisibilitySettings,
   loadPublishedGuides,
   renderLlmsFullTxt,
@@ -1206,6 +1210,8 @@ app.get("/api/v1/office/status", (req, res) => {
   res.json(officeAgentService.getState());
 });
 
+app.get("/go/:code", handleTrackedShortLinkRedirect);
+app.use("/api/v1/admin/social-growth", requireAuth, socialGrowthRouter);
 app.use("/api/v1/admin/ai-visibility", requireAuth, aiVisibilityRouter);
 app.use("/api/v1/admin", requireAuth, adminRouter);
 app.use("/api/notifications", notificationsRouter);

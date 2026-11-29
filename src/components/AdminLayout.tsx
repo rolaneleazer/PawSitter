@@ -53,6 +53,7 @@ export function AdminLayout({ children }: AdminLayoutProps = {}) {
         { name: "Google Analytics Dashboard", path: "/admin/google-analytics", icon: Activity, badge: "GA4 Live", badgeColor: "bg-orange-100 text-orange-800" },
         { name: "Google Search Console", path: "/admin/search-console", icon: Search, badge: "GSC Live", badgeColor: "bg-blue-100 text-blue-800" },
         { name: "AI Search & SEO Visibility", path: "/admin/ai-visibility", icon: Radar, badge: "AI Probe", badgeColor: "bg-teal-100 text-teal-800" },
+        { name: "Social Growth Studio", path: "/admin/social-growth", icon: Share2, badge: "Trends & UTM", badgeColor: "bg-emerald-100 text-emerald-800" },
         { name: "Platform Fees", path: "/admin/platform-fees", icon: DollarSign },
         { name: "Google AdSense", path: "/admin/adsense", icon: Settings },
         { name: "Core Pages & Brand Studio", path: "/admin/pages-studio", icon: Sparkles, badge: "CMS & Audit", badgeColor: "bg-teal-100 text-teal-800" },

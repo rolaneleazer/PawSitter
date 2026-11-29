@@ -282,5 +282,65 @@ export async function bootstrapRemotePostgresSchema(pool: PoolAdapter | any): Pr
       "created_by" text DEFAULT 'admin',
       "created_at" timestamp DEFAULT now()
     );
+
+    CREATE TABLE IF NOT EXISTS "social_discovered_threads" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "platform" text NOT NULL,
+      "source_engine" text NOT NULL DEFAULT 'gemini_search',
+      "title" text NOT NULL,
+      "snippet" text NOT NULL DEFAULT '',
+      "url" text NOT NULL,
+      "community_or_author" text NOT NULL DEFAULT '',
+      "intent" text NOT NULL DEFAULT 'COMMUNITY_QUESTION',
+      "engagement_hint" text DEFAULT '',
+      "status" text NOT NULL DEFAULT 'NEW',
+      "notes" text DEFAULT '',
+      "created_by" text DEFAULT 'admin',
+      "created_at" timestamp DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS "social_tracked_links" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "code" text NOT NULL UNIQUE,
+      "label" text NOT NULL,
+      "platform" text NOT NULL,
+      "destination_path" text NOT NULL,
+      "utm_source" text NOT NULL,
+      "utm_medium" text NOT NULL DEFAULT 'social',
+      "utm_campaign" text NOT NULL,
+      "click_count" integer NOT NULL DEFAULT 0,
+      "last_clicked_at" timestamp,
+      "created_by" text DEFAULT 'admin',
+      "created_at" timestamp DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS "social_link_clicks" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "link_id" integer NOT NULL REFERENCES "social_tracked_links"("id") ON DELETE CASCADE,
+      "referrer_host" text DEFAULT '',
+      "user_agent_type" text DEFAULT 'web',
+      "clicked_at" timestamp DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS "social_campaigns" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "platform" text NOT NULL,
+      "format" text NOT NULL DEFAULT 'POST',
+      "title" text NOT NULL,
+      "hook" text NOT NULL DEFAULT '',
+      "content_blocks" jsonb NOT NULL DEFAULT '[]'::jsonb,
+      "call_to_action" text NOT NULL DEFAULT '',
+      "hashtags" jsonb NOT NULL DEFAULT '[]'::jsonb,
+      "first_comment" text DEFAULT '',
+      "posting_tip" text DEFAULT '',
+      "destination_path" text NOT NULL DEFAULT '/search',
+      "tracked_link_id" integer REFERENCES "social_tracked_links"("id") ON DELETE SET NULL,
+      "source_thread_id" integer REFERENCES "social_discovered_threads"("id") ON DELETE SET NULL,
+      "status" text NOT NULL DEFAULT 'DRAFT',
+      "published_url" text DEFAULT '',
+      "created_by" text DEFAULT 'admin',
+      "created_at" timestamp DEFAULT now(),
+      "updated_at" timestamp DEFAULT now()
+    );
   `);
 }

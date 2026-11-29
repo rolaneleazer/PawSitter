@@ -59,6 +59,7 @@ import { GuideDetailPage } from "./pages/GuideDetailPage";
 import { AdminSitterRatesPage } from "./pages/AdminSitterRatesPage";
 import { AdminSearchConsolePage } from "./pages/AdminSearchConsolePage";
 import { AdminAiVisibilityPage } from "./pages/AdminAiVisibilityPage";
+import { AdminSocialGrowthPage } from "./pages/AdminSocialGrowthPage";
 import { ReviewsFeedbackCenterPage } from "./pages/ReviewsFeedbackCenterPage";
 import { AdminSystemMetricsPage } from "./pages/AdminSystemMetricsPage";
 import { AdminOwaspSecurityPage } from "./pages/AdminOwaspSecurityPage";
@@ -231,6 +232,7 @@ export default function App() {
                         <Route path="google-analytics" element={<AdminGoogleAnalyticsPage />} />
                         <Route path="search-console" element={<AdminSearchConsolePage />} />
                         <Route path="ai-visibility" element={<AdminAiVisibilityPage />} />
+                        <Route path="social-growth" element={<AdminSocialGrowthPage />} />
                         <Route path="platform-fees" element={<AdminPlatformFeesPage />} />
                         <Route path="adsense" element={<AdminAdSensePage />} />
                         <Route path="pages-studio" element={<AdminPagesStudioPage />} />
