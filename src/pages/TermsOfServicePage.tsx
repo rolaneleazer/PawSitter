@@ -1,102 +1,107 @@
-import { ShieldCheck, ShieldAlert, FileCheck, Scale, AlertCircle, Lock, Ban } from "lucide-react";
+import { ShieldCheck, FileCheck, Scale, Lock, Ban } from "lucide-react";
 import { Link } from "react-router";
+import { useSiteConfig } from "../lib/SiteConfigContext";
 
 export function TermsOfServicePage() {
-  const lastUpdated = "September 18, 2026";
+  const { siteConfig } = useSiteConfig();
+  const page = siteConfig.pages.terms;
+  const theme = siteConfig.theme;
+  const brandName = siteConfig.global.siteName || "PawShield";
+  const supportEmail = siteConfig.footer.supportEmail || "care@pawshield.ph";
+  const lastUpdated = "November 2026";
 
   return (
     <div className="container mx-auto px-4 py-12 max-w-4xl">
-      <div className="border-b border-slate-200 pb-8 mb-8">
-        <div className="inline-flex items-center gap-2 px-3 py-1 bg-slate-100 text-slate-800 text-xs font-semibold rounded-full mb-3 border border-slate-200">
-          <Scale className="w-4 h-4 text-slate-600" />
-          <span>User Agreement & Marketplace Terms</span>
-        </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-          PawShield Terms of Service
+      <div className="border-b pb-8 mb-8" style={{ borderColor: theme.borderColor }}>
+        {page.kicker && (
+          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider mb-2" style={{ color: theme.brandPrimary }}>
+            <Scale className="w-4 h-4" />
+            <span>{page.kicker}</span>
+          </div>
+        )}
+        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight" style={{ color: theme.textPrimary }}>
+          {page.headline}
         </h1>
-        <p className="text-sm text-slate-500 mt-2">
-          Effective & Last Updated: {lastUpdated}
+        <p className="text-sm mt-2" style={{ color: theme.textMuted }}>
+          {page.subheadline} · Last Updated: {lastUpdated}
         </p>
       </div>
 
-      <div className="space-y-8 text-slate-700 text-sm leading-relaxed">
-        <section className="bg-slate-50 p-6 rounded-2xl border border-slate-200">
-          <h2 className="text-base font-bold text-slate-900 mb-2 flex items-center gap-2">
-            <FileCheck className="w-4 h-4 text-blue-600" />
-            1. Acceptance of Terms
+      <div className="space-y-8 text-sm leading-relaxed" style={{ color: theme.textMuted }}>
+        <section
+          className="p-6 rounded-2xl border"
+          style={{ backgroundColor: theme.sectionAltBg, borderColor: theme.borderColor }}
+        >
+          <h2 className="text-base font-bold mb-2 flex items-center gap-2" style={{ color: theme.textPrimary }}>
+            <FileCheck className="w-4 h-4" style={{ color: theme.brandPrimary }} />
+            <span>1. {page.bodyTitle || "Safe & Respectful Pet Care Community"}</span>
           </h2>
-          <p>
-            By accessing or using the PawShield application, website, and associated marketplace services, you agree to be bound by these Terms of Service. If you do not agree to these terms, you must discontinue your use of PawShield immediately.
-          </p>
+          <p>{page.bodyContent}</p>
         </section>
 
         <section className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            2. Two-Sided Marketplace Operations & Sitter Independence
+          <h2 className="text-base font-bold flex items-center gap-2" style={{ color: theme.textPrimary }}>
+            <ShieldCheck className="w-4 h-4" style={{ color: theme.brandPrimary }} />
+            <span>2. How {brandName} Connects Pet Parents & Independent Caregivers</span>
           </h2>
           <p>
-            PawShield operates exclusively as an introductory communications venue and directory connecting independent pet owners with independent third-party pet sitters. Sitters are independent service providers, not employees, agents, or partners of PawShield.
+            {brandName} helps pet owners discover and book verified, independent neighborhood caregivers for boarding, house sitting, drop-in visits, and dog walking. Caregivers manage their own availability, rates, and pet acceptance preferences.
           </p>
         </section>
 
-        {/* Explicit No Insurance Disclosure */}
         <section className="bg-amber-50/70 p-6 rounded-2xl border border-amber-200 space-y-3">
           <h2 className="text-base font-bold text-amber-950 flex items-center gap-2">
-            <Ban className="w-4 h-4 text-amber-600" />
-            3. No Insurance Provided — Not an Insurance Company
+            <Ban className="w-4 h-4 text-amber-700" />
+            <span>3. Veterinary & Booking Protection Clarifications</span>
           </h2>
           <p className="text-amber-900 leading-relaxed">
-            <strong>PawShield does not sell, underwrite, broker, or provide insurance of any kind.</strong> The platform does NOT provide veterinary insurance, pet health coverage, accidental loss policies, or property liability insurance. Any veterinary expenses or medical needs incurred during or following a pet sitting stay are the sole responsibility of the pet owner and sitter under their independent agreement.
+            {brandName} facilitates secure booking escrow and caregiver screening but is not an insurance company. Pet owners should share complete medical, dietary, and emergency veterinary contact instructions before every stay begins.
           </p>
         </section>
 
-        {/* Zero Liability for Loss or Damage */}
-        <section className="bg-rose-50/60 p-6 rounded-2xl border border-rose-200 space-y-3">
-          <h2 className="text-base font-bold text-rose-950 flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-rose-600" />
-            4. Comprehensive Limitation of Liability — Zero Liability for Damage or Loss
-          </h2>
-          <p className="text-rose-900 leading-relaxed">
-            To the maximum extent permitted by applicable law, PawShield, its parent organization, officers, directors, employees, and software providers shall have <strong>ZERO liability</strong> for:
-          </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-rose-900 text-xs">
-            <li>Any injury, illness, disease, escape, accidental injury, or death of any animal before, during, or after a booking;</li>
-            <li>Any damage, loss, or destruction of real or personal property (including home damage, broken fixtures, stained furniture, or lost house keys);</li>
-            <li>Any actions, omissions, negligence, misconduct, or disputes between pet owners and sitters;</li>
-            <li>Any arrangements, agreements, or physical encounters conducted offline or outside the verified PawShield interface.</li>
-          </ul>
-        </section>
-
-        {/* Anti-Scam & Social Engineering Protection */}
-        <section className="bg-slate-50 p-6 rounded-2xl border border-slate-200 space-y-3">
-          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <Lock className="w-4 h-4 text-indigo-600" />
-            5. Anti-Scam, Phishing & Social Engineering Protection
-          </h2>
-          <p className="text-slate-700 leading-relaxed">
-            Users must exercise vigilance against social engineering, impersonators, and off-platform scams:
-          </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-slate-600 text-xs">
-            <li><strong>Official Communication:</strong> PawShield administrators will NEVER contact users via phone, WhatsApp, SMS, or external messaging asking for banking passwords, OTPs, PINs, or direct bank deposits.</li>
-            <li><strong>Zero Liability for Off-Platform Scams:</strong> If a user agrees to transfer funds, share sensitive credentials, or conduct business outside the platform, PawShield bears no responsibility or liability for any resulting financial loss or fraud.</li>
-            <li><strong>Reporting Malicious Conduct:</strong> Immediately report suspicious accounts, off-platform payment solicitations, or impersonation attempts to platform administrators.</li>
-          </ul>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-slate-600" />
-            6. Advertising & Monetization Disclosures
+        <section
+          className="p-6 rounded-2xl border space-y-3"
+          style={{ backgroundColor: theme.sectionAltBg, borderColor: theme.borderColor }}
+        >
+          <h2 className="text-base font-bold flex items-center gap-2" style={{ color: theme.textPrimary }}>
+            <Lock className="w-4 h-4" style={{ color: theme.brandPrimary }} />
+            <span>4. Safe On-Platform Payments & Anti-Scam Rules</span>
           </h2>
           <p>
-            PawShield displays non-intrusive advertisements operated by Google AdSense and qualified advertising networks. Users agree not to artificially inflate ad impressions or perform invalid clicks on advertisements. Violations of ad network integrity will lead to immediate account termination.
+            Keep all booking confirmations and payments inside {brandName} so escrow protection remains active until your pet returns safely. Our team will never ask for your banking password or one-time PINs.
           </p>
         </section>
 
-        <div className="pt-6 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <p>Questions? Contact our legal team at <a href="mailto:legal@pawshield.local" className="text-blue-600 underline">legal@pawshield.local</a></p>
-          <Link to="/privacy" className="text-blue-600 hover:underline font-medium">Read Privacy Policy</Link>
+        <div
+          className="pt-6 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
+          style={{ borderColor: theme.borderColor }}
+        >
+          <p>
+            Questions? Reach us at{" "}
+            <a href={`mailto:${supportEmail}`} className="font-semibold underline" style={{ color: theme.brandPrimary }}>
+              {supportEmail}
+            </a>
+          </p>
+          <div className="flex items-center gap-3 font-semibold">
+            <Link
+              to={page.primaryBtnUrl || "/search"}
+              className="px-4 py-2 rounded-xl"
+              style={{ backgroundColor: theme.primaryBtnBg, color: theme.primaryBtnText }}
+            >
+              {page.primaryBtnText || "Find a Sitter"}
+            </Link>
+            <Link
+              to={page.secondaryBtnUrl || "/privacy"}
+              className="px-4 py-2 rounded-xl border"
+              style={{
+                backgroundColor: theme.secondaryBtnBg,
+                color: theme.secondaryBtnText,
+                borderColor: theme.secondaryBtnBorder,
+              }}
+            >
+              {page.secondaryBtnText || "Read Privacy Policy"}
+            </Link>
+          </div>
         </div>
       </div>
     </div>

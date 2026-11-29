@@ -1,130 +1,111 @@
-import { ShieldCheck, ExternalLink, Lock, Eye, Cookie, FileText } from "lucide-react";
+import { ShieldCheck, Lock, Eye, Cookie, FileText } from "lucide-react";
 import { Link } from "react-router";
+import { useSiteConfig } from "../lib/SiteConfigContext";
 
 export function PrivacyPolicyPage() {
-  const lastUpdated = "September 18, 2026";
+  const { siteConfig } = useSiteConfig();
+  const page = siteConfig.pages.privacy;
+  const theme = siteConfig.theme;
+  const brandName = siteConfig.global.siteName || "PawShield";
+  const supportEmail = siteConfig.footer.supportEmail || "care@pawshield.ph";
+  const lastUpdated = "November 2026";
 
   return (
     <div className="container mx-auto px-4 py-12 max-w-4xl">
-      {/* Header */}
-      <div className="border-b border-slate-200 pb-8 mb-8">
-        <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-50 text-blue-700 text-xs font-semibold rounded-full mb-3 border border-blue-100">
-          <ShieldCheck className="w-4 h-4" />
-          <span>Official Publisher Compliance & GDPR Notice</span>
-        </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-          PawShield Privacy Policy
+      <div className="border-b pb-8 mb-8" style={{ borderColor: theme.borderColor }}>
+        {page.kicker && (
+          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider mb-2" style={{ color: theme.brandPrimary }}>
+            <ShieldCheck className="w-4 h-4" />
+            <span>{page.kicker}</span>
+          </div>
+        )}
+        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight" style={{ color: theme.textPrimary }}>
+          {page.headline}
         </h1>
-        <p className="text-sm text-slate-500 mt-2">
-          Effective & Last Updated: {lastUpdated}
+        <p className="text-sm mt-2" style={{ color: theme.textMuted }}>
+          {page.subheadline} · Last Updated: {lastUpdated}
         </p>
       </div>
 
-      <div className="prose prose-slate max-w-none space-y-8 text-slate-700 text-sm leading-relaxed">
-        {/* Intro */}
-        <section className="bg-slate-50 p-6 rounded-2xl border border-slate-200">
-          <h2 className="text-base font-bold text-slate-900 mb-2 flex items-center gap-2">
-            <Lock className="w-4 h-4 text-blue-600" />
-            1. Commitment to User Privacy
+      <div className="space-y-8 text-sm leading-relaxed" style={{ color: theme.textMuted }}>
+        <section
+          className="p-6 rounded-2xl border"
+          style={{ backgroundColor: theme.sectionAltBg, borderColor: theme.borderColor }}
+        >
+          <h2 className="text-base font-bold mb-2 flex items-center gap-2" style={{ color: theme.textPrimary }}>
+            <Lock className="w-4 h-4" style={{ color: theme.brandPrimary }} />
+            <span>1. {page.bodyTitle || "Protecting Your Pet & Family Information"}</span>
+          </h2>
+          <p>{page.bodyContent}</p>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: theme.textPrimary }}>
+            <Eye className="w-4 h-4" style={{ color: theme.brandPrimary }} />
+            <span>2. Information We Collect</span>
+          </h2>
+          <p>We collect only the details needed to deliver safe pet care bookings on {brandName}:</p>
+          <ul className="list-disc pl-5 space-y-1.5">
+            <li>Account details: your name, email address, phone number, and Pet Parent or Caregiver role.</li>
+            <li>Pet profiles: pet name, breed, age, feeding routine, vaccination notes, and vet contact info.</li>
+            <li>Caregiver verification: government-issued ID documents used strictly to confirm caregiver identity.</li>
+            <li>Booking details: dates, service type, care instructions, and live stay check-in updates.</li>
+          </ul>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: theme.textPrimary }}>
+            <Cookie className="w-4 h-4" style={{ color: theme.brandPrimary }} />
+            <span>3. Cookies & Essential Site Preferences</span>
           </h2>
           <p>
-            PawShield ("we", "our", or "us") is dedicated to protecting the privacy, security, and integrity of personal information collected through our marketplace platform located at PawShield. This Privacy Policy discloses our practices regarding the collection, storage, processing, and disclosure of personal data when you use our website, book pet sitting services, or interact with advertisements.
+            We use essential browser storage and cookies to keep you signed in, remember your currency preference, and help the site load smoothly. Optional analytics or partner ad preferences can be adjusted anytime via your browser settings.
           </p>
         </section>
 
-        {/* GOOGLE ADSENSE & ADVERTISING POLICY SECTION - STRICTLY MANDATED BY GOOGLE ADSENSE */}
-        <section className="bg-amber-50/70 p-6 rounded-2xl border border-amber-200 space-y-4">
-          <div className="flex items-center gap-2">
-            <Cookie className="w-5 h-5 text-amber-600" />
-            <h2 className="text-base font-bold text-slate-900">
-              2. Google AdSense & Third-Party Advertising Disclosures
-            </h2>
-          </div>
-          <p className="text-slate-800 font-medium">
-            This section contains mandatory disclosures required by Google LLC under the Google AdSense Publisher Policies and EU User Consent Policy.
-          </p>
-          <ul className="list-disc pl-5 space-y-2 text-slate-700">
-            <li>
-              <strong>Third-Party Vendors & Google Cookies:</strong> Third-party vendors, including Google LLC, use cookies, device identifiers, and web beacons to serve advertisements based on a user's prior visits to PawShield or other websites across the Internet.
-            </li>
-            <li>
-              <strong>DoubleClick / Advertising Cookies:</strong> Google's use of advertising cookies enables it and its certified advertising partners to serve personalized or contextual ads to our visitors based on their visit to PawShield and other destinations on the web.
-            </li>
-            <li>
-              <strong>Personalized Advertising Opt-Out:</strong> Users may opt out of personalized advertising by visiting{" "}
-              <a
-                href="https://adssettings.google.com"
-                target="_blank"
-                rel="noreferrer noopener"
-                className="text-blue-600 font-semibold underline inline-flex items-center gap-1"
-              >
-                Google Ads Settings
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-              . Alternatively, users may opt out of third-party vendor use of cookies for personalized advertising by visiting the Network Advertising Initiative opt-out page at{" "}
-              <a
-                href="https://www.aboutads.info/choices/"
-                target="_blank"
-                rel="noreferrer noopener"
-                className="text-blue-600 font-semibold underline inline-flex items-center gap-1"
-              >
-                aboutads.info
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-              .
-            </li>
-            <li>
-              <strong>Clear Ad Labeling & Prohibition of Accidental Clicks:</strong> In compliance with Google AdSense terms, all advertising banners on PawShield are isolated from core navigation and booking actions and are explicitly marked with <em>"ADVERTISEMENT"</em> or <em>"SPONSORED"</em> to ensure visitors are never deceived or induced into accidental clicks.
-            </li>
-          </ul>
-        </section>
-
-        {/* Information We Collect */}
         <section className="space-y-3">
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <Eye className="w-4 h-4 text-indigo-600" />
-            3. Information We Collect
-          </h2>
-          <p>We collect information you provide directly to us, including:</p>
-          <ul className="list-disc pl-5 space-y-1 text-slate-600">
-            <li>Account details: name, verified email address, role (Pet Owner or Sitter).</li>
-            <li>Pet profiles: name, species, breed, medical needs, vet contact info, feeding routines.</li>
-            <li>Booking requests: service dates, addresses, care instructions, emergency contacts.</li>
-            <li>Log files: Internet Protocol (IP) addresses, browser type, Internet Service Provider (ISP), date/time stamps, referring/exit pages.</li>
-          </ul>
-        </section>
-
-        {/* GDPR & CCPA Rights */}
-        <section className="space-y-3">
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <FileText className="w-4 h-4 text-emerald-600" />
-            4. User Data Rights (GDPR & CCPA / CPRA)
+          <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: theme.textPrimary }}>
+            <FileText className="w-4 h-4" style={{ color: theme.brandPrimary }} />
+            <span>4. Your Access, Correction & Deletion Rights</span>
           </h2>
           <p>
-            Under the General Data Protection Regulation (GDPR) and the California Consumer Privacy Act (CCPA), you enjoy the right to:
+            You may request a copy of your personal data, update inaccurate pet or profile records, or request deletion of your account at any time by contacting our support desk.
           </p>
-          <ul className="list-disc pl-5 space-y-1 text-slate-600">
-            <li>Request access to the personal data we hold about you.</li>
-            <li>Request correction of inaccurate or incomplete personal records.</li>
-            <li>Request erasure of your personal data ("Right to be Forgotten").</li>
-            <li>Opt out of the sale or sharing of personal data for cross-context behavioral advertising.</li>
-          </ul>
         </section>
 
-        {/* Contact and Inquiries */}
-        <section className="p-6 bg-slate-100/70 rounded-xl border border-slate-200">
-          <h2 className="text-base font-bold text-slate-900 mb-2">5. Publisher & Privacy Contact</h2>
-          <p className="text-xs text-slate-600 mb-3">
-            If you have questions regarding this Privacy Policy, our Google AdSense implementation, or wish to exercise your data subject rights, please contact our Data Protection Officer:
+        <section
+          className="p-6 rounded-2xl border space-y-3"
+          style={{ backgroundColor: theme.sectionAltBg, borderColor: theme.borderColor }}
+        >
+          <h2 className="text-base font-bold" style={{ color: theme.textPrimary }}>
+            5. Privacy Inquiries
+          </h2>
+          <p className="text-xs">
+            Questions about how {brandName} safeguards your personal and pet information? Email us at{" "}
+            <a href={`mailto:${supportEmail}`} className="font-semibold underline" style={{ color: theme.brandPrimary }}>
+              {supportEmail}
+            </a>
+            .
           </p>
-          <div className="text-xs font-mono text-slate-800 space-y-1">
-            <p>PawShield Compliance & Data Privacy Officer</p>
-            <p>Email: <a href="mailto:privacy@pawshield.local" className="text-blue-600 underline">privacy@pawshield.local</a></p>
-            <p>Publisher Address: 100 Market Street, Suite 400, San Francisco, CA</p>
-          </div>
-          <div className="mt-4 pt-3 border-t border-slate-200 flex gap-4 text-xs font-semibold">
-            <Link to="/terms" className="text-blue-600 hover:underline">View Terms of Service</Link>
-            <Link to="/contact" className="text-blue-600 hover:underline">Contact Support</Link>
+          <div className="pt-2 flex flex-wrap gap-3 text-xs font-semibold">
+            <Link
+              to={page.primaryBtnUrl || "/contact"}
+              className="px-4 py-2 rounded-xl"
+              style={{ backgroundColor: theme.primaryBtnBg, color: theme.primaryBtnText }}
+            >
+              {page.primaryBtnText || "Contact Privacy Team"}
+            </Link>
+            <Link
+              to={page.secondaryBtnUrl || "/terms"}
+              className="px-4 py-2 rounded-xl border"
+              style={{
+                backgroundColor: theme.secondaryBtnBg,
+                color: theme.secondaryBtnText,
+                borderColor: theme.secondaryBtnBorder,
+              }}
+            >
+              {page.secondaryBtnText || "Read Terms of Service"}
+            </Link>
           </div>
         </section>
       </div>

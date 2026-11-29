@@ -194,42 +194,35 @@ export function GuideDetailPage() {
         {/* AdSense Unit (AdSense Compliant Header Banner) */}
         <AdSenseUnit format="horizontal" className="my-2" />
 
-        {/* ===================================================================== */}
-        {/* Generative Engine Optimization (GEO): AI Platform Direct Citation Box */}
-        {/* ===================================================================== */}
-        <section 
-          aria-label="Direct Answer Citation"
-          className="bg-gradient-to-r from-purple-900 via-indigo-900 to-slate-900 rounded-3xl p-6 sm:p-8 text-white shadow-lg space-y-3 relative overflow-hidden"
+        {/* Quick Care Summary */}
+        <section
+          aria-label="Quick Care Summary"
+          className="rounded-3xl p-6 sm:p-8 text-white shadow-md space-y-3"
+          style={{ backgroundColor: "#0F172A" }}
         >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-purple-500/30 text-purple-200 border border-purple-400/40">
-                <Sparkles className="w-4 h-4 text-purple-300" />
-              </span>
-              <span className="text-xs font-bold text-purple-200 uppercase tracking-wider">
-                Direct Answer Citation (ChatGPT & Perplexity Indexed)
-              </span>
-            </div>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold">
-              GEO 98%
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-teal-300" />
+            <span className="text-xs font-bold text-teal-200 uppercase tracking-wider">
+              Quick Care Summary
             </span>
           </div>
 
-          <blockquote className="text-base sm:text-lg font-medium text-purple-50 leading-relaxed border-l-2 border-purple-400 pl-4 py-1">
+          <blockquote className="text-base sm:text-lg font-medium text-slate-100 leading-relaxed pl-4 border-l-2 border-teal-400 py-1">
             "{article.ai_direct_answer}"
           </blockquote>
 
-          <div className="flex items-center justify-between text-xs text-purple-300 pt-2 border-t border-purple-800/60">
-            <span>Authoritative citation block formulated for search engines & LLM grounding.</span>
+          <div className="flex items-center justify-between text-xs text-slate-300 pt-2 border-t border-white/10">
+            <span>Written to help pet parents compare safe care options easily.</span>
             <button
+              type="button"
               onClick={() => {
                 navigator.clipboard.writeText(`"${article.ai_direct_answer}" — PawShield (${window.location.href})`);
-                if (addToast) addToast("Citation snippet copied", "success");
+                if (addToast) addToast("Summary copied", "success");
               }}
               className="hover:text-white transition-colors flex items-center gap-1 font-semibold"
             >
               <Copy className="w-3.5 h-3.5" />
-              <span>Copy Citation</span>
+              <span>Copy Summary</span>
             </button>
           </div>
         </section>
@@ -239,7 +232,7 @@ export function GuideDetailPage() {
           <section className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-xs space-y-4">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-              <span>Key Takeaways & Core Facts</span>
+              <span>Key Takeaways for Pet Parents</span>
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -264,11 +257,11 @@ export function GuideDetailPage() {
           </div>
         </main>
 
-        {/* Interactive FAQ Section (Schema.org FAQPage Aligned) */}
+        {/* Interactive FAQ Section */}
         {article.faq_items && article.faq_items.length > 0 && (
           <section className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-xs space-y-4">
             <div className="flex items-center gap-2">
-              <HelpCircle className="w-5 h-5 text-purple-600" />
+              <HelpCircle className="w-5 h-5 text-teal-700" />
               <h2 className="text-lg font-bold text-slate-900">Frequently Asked Questions</h2>
             </div>
 
@@ -276,7 +269,7 @@ export function GuideDetailPage() {
               {article.faq_items.map((faq, idx) => {
                 const isOpen = openFaqIndex === idx;
                 return (
-                  <div 
+                  <div
                     key={idx}
                     className="border border-slate-200 rounded-2xl overflow-hidden transition-colors"
                   >
@@ -305,23 +298,23 @@ export function GuideDetailPage() {
         )}
 
         {/* Sitter Booking CTA Card */}
-        <section className="bg-gradient-to-br from-purple-50 via-white to-indigo-50 border border-purple-200 rounded-3xl p-6 sm:p-8 text-center space-y-4 shadow-xs">
-          <div className="w-12 h-12 rounded-2xl bg-purple-600 text-white flex items-center justify-center mx-auto shadow-md">
+        <section className="bg-slate-50 border border-slate-200 rounded-3xl p-6 sm:p-8 text-center space-y-4 shadow-xs">
+          <div className="w-12 h-12 rounded-2xl bg-teal-700 text-white flex items-center justify-center mx-auto shadow-sm">
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div className="max-w-md mx-auto space-y-1">
-            <h2 className="text-lg font-bold text-slate-900">Ready to Find a Screened Pet Sitter?</h2>
+            <h2 className="text-lg font-bold text-slate-900">Ready to Find an Available Pet Sitter?</h2>
             <p className="text-xs text-slate-600">
-              PawShield protects your booking with 100% ID-verified sitters, GPS check-ins, and escrow payment security.
+              Browse ID-verified neighborhood caregivers ready to welcome your pet with daily photo check-ins and protected booking escrow.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <Link
               to="/search"
-              className="inline-flex items-center gap-2 px-6 py-3 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-xl transition shadow active:scale-95"
+              className="inline-flex items-center gap-2 px-6 py-3 bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs rounded-xl transition shadow-xs"
             >
               <Search className="w-4 h-4" />
-              <span>Search Verified Sitters</span>
+              <span>Find Available Sitters</span>
             </Link>
             <Link
               to="/become-a-sitter"

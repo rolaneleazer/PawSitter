@@ -15,6 +15,8 @@ import {
   ArrowRight
 } from "lucide-react";
 import { useCurrency } from "../lib/CurrencyContext";
+import { useSiteConfig } from "../lib/SiteConfigContext";
+import { DEFAULT_MEDIA } from "../lib/defaultMedia";
 import { cn } from "../lib/utils";
 
 export interface RateCard {
@@ -89,6 +91,7 @@ function getUnitLabel(modality: string, durationMinutes?: number) {
 
 export function SitterProfileCard({ sitter, activeFilterModality, onTagClick }: SitterProfileCardProps) {
   const { formatPrice } = useCurrency();
+  const { siteConfig } = useSiteConfig();
   const navigate = useNavigate();
 
   const sitterId = sitter?.profile_id || sitter?.id || 1;
@@ -96,7 +99,7 @@ export function SitterProfileCard({ sitter, activeFilterModality, onTagClick }: 
   const photoList = Array.isArray(sitter?.photos) ? sitter.photos : [];
   
   // Prioritize actual profile picture so search matches profile exactly
-  const photo = profileAvatar || (photoList.length > 0 ? photoList[0] : "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=600&q=80");
+  const photo = profileAvatar || (photoList.length > 0 ? photoList[0] : DEFAULT_MEDIA.avatarPetParentOne);
   
   const petPrefs = sitter?.petPreferences ?? {};
   const tags = sitter?.tags ?? [];
@@ -285,7 +288,11 @@ export function SitterProfileCard({ sitter, activeFilterModality, onTagClick }: 
               <button
                 type="button"
                 onClick={() => navigate(`/book/${sitterId}?modality=${selectedModality}`)}
-                className="px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-opacity hover:opacity-90 shadow-xs flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                style={{
+                  backgroundColor: siteConfig.theme.primaryBtnBg,
+                  color: siteConfig.theme.primaryBtnText,
+                }}
               >
                 <span>Book {MODALITY_LABELS[selectedModality] || "Care"}</span>
                 <ArrowRight className="w-3 h-3" />

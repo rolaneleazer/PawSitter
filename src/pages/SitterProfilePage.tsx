@@ -26,9 +26,14 @@ import {
 import { AdSenseUnit } from "../components/AdSenseUnit";
 import { useAdSense } from "../lib/AdSenseContext";
 import { AuthModal } from "../components/AuthModal";
+import { useSiteConfig } from "../lib/SiteConfigContext";
+import { DEFAULT_MEDIA } from "../lib/defaultMedia";
 
 export function SitterProfilePage() {
   const { config } = useAdSense();
+  const { siteConfig } = useSiteConfig();
+  const page = siteConfig.pages.sitterProfile;
+  const theme = siteConfig.theme;
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
@@ -82,7 +87,7 @@ export function SitterProfilePage() {
         setSitter({
           id,
           name: "Sarah L. (Verified Sitter)",
-          profilePicture: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=300&q=80",
+          profilePicture: DEFAULT_MEDIA.avatarPetParentOne,
           isVerified: true
         });
         setProfile({
@@ -117,14 +122,14 @@ export function SitterProfilePage() {
           ],
           proofAlbum: [
             {
-              url: "https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=600&q=80",
-              caption: "Secure fenced grassy yard for daily sniffing and safe exercise",
-              tag: "Fenced Yard"
+              url: DEFAULT_MEDIA.servicesPetBoarding,
+              caption: "Bright indoor-outdoor home space for daily sniffing and safe play",
+              tag: "Home Play Area"
             },
             {
-              url: "https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=600&q=80",
-              caption: "Cozy orthopedic beds in climate-controlled lounge",
-              tag: "Sleeping Area"
+              url: DEFAULT_MEDIA.aboutPetSafety,
+              caption: "Quiet, welcoming living area for relaxed naps and cuddles",
+              tag: "Lounge Area"
             }
           ]
         });
@@ -161,7 +166,7 @@ export function SitterProfilePage() {
     );
   }
 
-  const avatarUrl = sitter?.profilePicture || (profile?.photos && profile.photos[0]) || "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=300&q=80";
+  const avatarUrl = sitter?.profilePicture || (profile?.photos && profile.photos[0]) || DEFAULT_MEDIA.avatarPetParentOne;
   const environment = profile?.environmentInfo || {};
   const preferences = profile?.petPreferences || {};
   const routine = profile?.dailyRoutine || {};
@@ -218,7 +223,7 @@ export function SitterProfilePage() {
                     className="w-full h-full object-cover"
                     referrerPolicy="no-referrer"
                     onError={(e) => {
-                      (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=600&q=80";
+                      (e.target as HTMLImageElement).src = DEFAULT_MEDIA.servicesPetBoarding;
                     }}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/30" />
@@ -295,7 +300,7 @@ export function SitterProfilePage() {
                 className="w-full h-full object-cover"
                 referrerPolicy="no-referrer"
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=300&q=80";
+                  (e.target as HTMLImageElement).src = DEFAULT_MEDIA.avatarPetParentOne;
                 }}
               />
             </div>
@@ -497,7 +502,7 @@ export function SitterProfilePage() {
                         alt={item.caption}
                         className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
                         onError={(e) => {
-                          (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=600&q=80";
+                          (e.target as HTMLImageElement).src = DEFAULT_MEDIA.servicesPetBoarding;
                         }}
                       />
                     </div>
@@ -603,11 +608,18 @@ export function SitterProfilePage() {
         <div className="w-full lg:w-[380px] flex-shrink-0 relative">
           <div className="sticky top-24 bg-white rounded-3xl shadow-xl border border-slate-200 p-6 sm:p-7 space-y-6">
             <div>
-              <span className="text-[11px] font-bold text-purple-600 uppercase tracking-wider block mb-1">
-                Direct Care Booking
+              <span
+                className="text-[11px] font-bold uppercase tracking-wider block mb-1"
+                style={{ color: theme.brandPrimary }}
+              >
+                {page.kicker || "Direct Care Booking"}
               </span>
-              <h3 className="text-xl font-black text-slate-900">Services & Rates</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Backed by PawShield Escrow Protection & 24/7 Vet Support.</p>
+              <h3 className="text-xl font-black text-slate-900">
+                {page.sectionTitle || "Services & Rates"}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {page.sectionSubtitle || "Backed by PawShield Escrow Protection & 24/7 Vet Support."}
+              </p>
             </div>
             
             <div className="space-y-3">
@@ -664,10 +676,14 @@ export function SitterProfilePage() {
                   navigate(`/book/${sitter?.id || id}?modality=${selectedModality}`);
                 }
               }}
-              className="w-full py-4 bg-purple-600 hover:bg-purple-700 text-white font-black rounded-2xl shadow-lg hover:shadow-xl transition-all active:scale-95 flex items-center justify-center gap-2 text-sm"
+              className="w-full py-4 font-black rounded-2xl shadow-lg hover:opacity-90 transition-all active:scale-95 flex items-center justify-center gap-2 text-sm"
+              style={{
+                backgroundColor: theme.primaryBtnBg,
+                color: theme.primaryBtnText,
+              }}
             >
-              {!user && <Lock className="w-4 h-4 text-purple-200" />}
-              <span>Request to Book {selectedModality.replace("_", " ")}</span>
+              {!user && <Lock className="w-4 h-4 opacity-80" />}
+              <span>{page.primaryBtnText || "Request to Book"} · {selectedModality.replace("_", " ")}</span>
               <ChevronRight className="w-5 h-5" />
             </button>
 
@@ -709,10 +725,14 @@ export function SitterProfilePage() {
               navigate(`/book/${sitter?.id || id}`);
             }
           }}
-          className="px-5 py-3 bg-purple-600 hover:bg-purple-700 active:scale-95 text-white font-black rounded-xl text-xs shadow-md flex items-center gap-1.5 transition-all"
+          className="px-5 py-3 active:scale-95 font-black rounded-xl text-xs shadow-md flex items-center gap-1.5 transition-all"
+          style={{
+            backgroundColor: theme.primaryBtnBg,
+            color: theme.primaryBtnText,
+          }}
         >
-          {!user && <Lock className="w-3.5 h-3.5 text-purple-200" />}
-          <span>Book This Sitter</span>
+          {!user && <Lock className="w-3.5 h-3.5 opacity-80" />}
+          <span>{page.primaryBtnText || "Book This Sitter"}</span>
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>

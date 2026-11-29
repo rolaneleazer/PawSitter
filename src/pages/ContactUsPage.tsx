@@ -1,12 +1,18 @@
 import React, { useState } from "react";
-import { Mail, MessageSquare, MapPin, Send, CheckCircle2 } from "lucide-react";
+import { Mail, Clock, ShieldCheck, Send, CheckCircle2 } from "lucide-react";
 import { useToast } from "../components/ToastContext";
+import { useSiteConfig } from "../lib/SiteConfigContext";
 
 export function ContactUsPage() {
   const { toast } = useToast();
+  const { siteConfig } = useSiteConfig();
+  const page = siteConfig.pages.contact;
+  const theme = siteConfig.theme;
+  const footer = siteConfig.footer;
+
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [subject, setSubject] = useState("General Support");
+  const [subject, setSubject] = useState("Finding a Pet Sitter");
   const [message, setMessage] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
@@ -17,55 +23,70 @@ export function ContactUsPage() {
       return;
     }
     setSubmitted(true);
-    toast({ title: "Inquiry Dispatched", description: "Our team will respond within 24 business hours.", type: "success" });
+    toast({ title: "Message Received", description: "Our pet care support team will reply within 1 business day.", type: "success" });
   };
 
   return (
     <div className="container mx-auto px-4 py-12 max-w-4xl">
-      <div className="border-b border-slate-200 pb-8 mb-8">
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-          Contact PawShield Support & Publisher Inquiries
+      <div className="border-b pb-8 mb-8" style={{ borderColor: theme.borderColor }}>
+        {page.kicker && (
+          <p className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: theme.brandPrimary }}>
+            {page.kicker}
+          </p>
+        )}
+        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight" style={{ color: theme.textPrimary }}>
+          {page.headline}
         </h1>
-        <p className="text-sm text-slate-500 mt-2">
-          We are here to answer questions regarding pet care reservations, sitter verification, advertising inquiries, or privacy rights.
+        <p className="text-sm mt-2 max-w-2xl" style={{ color: theme.textMuted }}>
+          {page.subheadline}
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-        {/* Contact Information */}
-        <div className="space-y-6">
-          <div className="bg-slate-50 p-6 rounded-2xl border border-slate-200 space-y-4">
-            <h3 className="font-bold text-slate-900 text-sm">Direct Channels</h3>
-            
-            <div className="flex items-start gap-3 text-xs text-slate-600">
-              <Mail className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+        {/* Support Channels */}
+        <div className="space-y-5">
+          <div
+            className="p-6 rounded-2xl border space-y-4"
+            style={{ backgroundColor: theme.sectionAltBg, borderColor: theme.borderColor }}
+          >
+            <h3 className="font-bold text-sm" style={{ color: theme.textPrimary }}>
+              {page.sectionTitle || "Direct Support Channels"}
+            </h3>
+
+            <div className="flex items-start gap-3 text-xs" style={{ color: theme.textMuted }}>
+              <Mail className="w-4 h-4 shrink-0 mt-0.5" style={{ color: theme.brandPrimary }} />
               <div>
-                <p className="font-semibold text-slate-800">Support & Feedback</p>
-                <a href="mailto:support@pawshield.local" className="text-blue-600 hover:underline">support@pawshield.local</a>
+                <p className="font-semibold" style={{ color: theme.textPrimary }}>Pet Care Support Email</p>
+                <a href={`mailto:${footer.supportEmail}`} className="hover:underline" style={{ color: theme.brandPrimary }}>
+                  {footer.supportEmail}
+                </a>
               </div>
             </div>
 
-            <div className="flex items-start gap-3 text-xs text-slate-600">
-              <MessageSquare className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-3 text-xs" style={{ color: theme.textMuted }}>
+              <Clock className="w-4 h-4 shrink-0 mt-0.5" style={{ color: theme.brandPrimary }} />
               <div>
-                <p className="font-semibold text-slate-800">Publisher & Advertising</p>
-                <a href="mailto:adsense@pawshield.local" className="text-blue-600 hover:underline">adsense@pawshield.local</a>
+                <p className="font-semibold" style={{ color: theme.textPrimary }}>Support Hours</p>
+                <p>{footer.supportHours}</p>
               </div>
             </div>
 
-            <div className="flex items-start gap-3 text-xs text-slate-600">
-              <MapPin className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-3 text-xs" style={{ color: theme.textMuted }}>
+              <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" style={{ color: theme.brandPrimary }} />
               <div>
-                <p className="font-semibold text-slate-800">Publisher Office</p>
-                <p>100 Market St, Suite 400<br />San Francisco, CA 94105</p>
+                <p className="font-semibold" style={{ color: theme.textPrimary }}>Booking & Safety Desk</p>
+                <p>Priority assistance for active pet stays and caregiver verification.</p>
               </div>
             </div>
           </div>
 
-          <div className="p-5 bg-blue-50/60 rounded-2xl border border-blue-100 text-xs text-blue-900 space-y-2">
-            <p className="font-bold">Google AdSense Certified Compliance</p>
-            <p className="text-blue-700 leading-relaxed">
-              We promptly respond to any inquiries regarding advertisement display, cookies, or GDPR/CCPA consumer access requests.
+          <div
+            className="p-5 rounded-2xl border text-xs space-y-1.5"
+            style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          >
+            <p className="font-bold" style={{ color: theme.textPrimary }}>{page.bodyTitle}</p>
+            <p className="leading-relaxed" style={{ color: theme.textMuted }}>
+              {page.bodyContent}
             </p>
           </div>
         </div>
@@ -73,28 +94,37 @@ export function ContactUsPage() {
         {/* Contact Form */}
         <div className="md:col-span-2">
           {submitted ? (
-            <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center space-y-4 shadow-xs">
+            <div
+              className="p-8 rounded-2xl border text-center space-y-4 shadow-xs"
+              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+            >
               <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
-              <h2 className="text-xl font-bold text-slate-900">Message Received!</h2>
+              <h2 className="text-xl font-bold text-slate-900">Message Received</h2>
               <p className="text-sm text-slate-600 max-w-md mx-auto">
-                Thank you for contacting PawShield. An acknowledgment email has been routed to <strong>{email}</strong>. Our human support team typically replies within 1 business day.
+                Thank you for reaching out. We have logged your inquiry for <strong>{email}</strong> and will reply within one business day.
               </p>
               <button
+                type="button"
                 onClick={() => {
                   setSubmitted(false);
                   setName("");
                   setEmail("");
                   setMessage("");
                 }}
-                className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800 transition-colors"
+                className="px-4 py-2 rounded-xl text-xs font-semibold"
+                style={{ backgroundColor: theme.primaryBtnBg, color: theme.primaryBtnText }}
               >
                 Send Another Message
               </button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+            <form
+              onSubmit={handleSubmit}
+              className="p-6 sm:p-8 rounded-2xl border shadow-xs space-y-4"
+              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+            >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -105,8 +135,8 @@ export function ContactUsPage() {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Jane Doe"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                    placeholder="Camille Santos"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-600"
                   />
                 </div>
                 <div>
@@ -118,49 +148,50 @@ export function ContactUsPage() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="jane@example.com"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                    placeholder="you@example.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-600"
                   />
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Subject Inquiry
+                  Topic
                 </label>
                 <select
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-hidden focus:ring-2 focus:ring-teal-600"
                 >
-                  <option value="General Support">General Support & Booking Questions</option>
-                  <option value="Sitter Verification">Sitter Verification & Onboarding</option>
-                  <option value="Google AdSense / Advertising">Google AdSense / Advertising Inquiry</option>
-                  <option value="Privacy / GDPR Rights">Privacy / GDPR Data Rights Request</option>
-                  <option value="Billing / Escrow">Billing, Escrow & Refund Query</option>
+                  <option value="Finding a Pet Sitter">Finding an Available Pet Sitter</option>
+                  <option value="Booking & Escrow Help">Booking Changes, Escrow & Refunds</option>
+                  <option value="Sitter Verification">Becoming a Verified Caregiver</option>
+                  <option value="Privacy Request">Privacy & Account Data Request</option>
+                  <option value="General Question">General Feedback or Question</option>
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Your Message *
+                  How Can We Help? *
                 </label>
                 <textarea
                   required
                   rows={4}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  placeholder="How can our platform support team assist you today?"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  placeholder="Share your dates, neighborhood, or booking question..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-600"
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
+                className="w-full py-3 font-bold text-sm rounded-xl transition-opacity hover:opacity-90 flex items-center justify-center gap-2 shadow-xs"
+                style={{ backgroundColor: theme.primaryBtnBg, color: theme.primaryBtnText }}
               >
                 <Send className="w-4 h-4" />
-                Submit Message
+                <span>{page.primaryBtnText || "Send Support Message"}</span>
               </button>
             </form>
           )}

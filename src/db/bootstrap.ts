@@ -251,5 +251,36 @@ export async function bootstrapRemotePostgresSchema(pool: PoolAdapter | any): Pr
       "ip_address" text,
       "created_at" timestamp DEFAULT now() NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS "site_cms_configs" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "config_json" jsonb NOT NULL,
+      "updated_by" text,
+      "updated_at" timestamp DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS "ai_visibility_settings" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "settings_json" jsonb NOT NULL,
+      "updated_by" text,
+      "updated_at" timestamp DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS "ai_visibility_probes" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "query" text NOT NULL,
+      "target_brand" text NOT NULL,
+      "target_domain" text NOT NULL DEFAULT '',
+      "engine" text NOT NULL DEFAULT 'gemini_google_search',
+      "model_name" text NOT NULL DEFAULT 'gemini-4-hydrogen',
+      "answer_text" text NOT NULL,
+      "cited_sources" jsonb NOT NULL DEFAULT '[]'::jsonb,
+      "search_queries_used" jsonb NOT NULL DEFAULT '[]'::jsonb,
+      "brand_mentioned" boolean NOT NULL DEFAULT false,
+      "domain_cited" boolean NOT NULL DEFAULT false,
+      "visibility_status" text NOT NULL DEFAULT 'NOT_FOUND',
+      "created_by" text DEFAULT 'admin',
+      "created_at" timestamp DEFAULT now()
+    );
   `);
 }

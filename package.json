@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.16",
-    "@google/genai": "^2.4.0",
+    "@google/genai": "^3.6.1",
     "@stripe/react-stripe-js": "^6.10.0",
     "@stripe/stripe-js": "^9.16.0",
     "@supabase/supabase-js": "^2.119.2",

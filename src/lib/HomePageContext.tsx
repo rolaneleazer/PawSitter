@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
+import { DEFAULT_MEDIA } from "./defaultMedia";
 
 export interface FeatureCardConfig {
   id: string;
@@ -60,7 +61,7 @@ export interface HomePageConfig {
   // Social Proof & Testimonials
   testimonials: TestimonialConfig[];
 
-  // AdSense High-Value Inventory Editorial Section
+  // Editorial Section
   editorialTitle: string;
   editorialBody: string;
   editorialPoints: string[];
@@ -79,17 +80,17 @@ export interface HomePageConfig {
 export const DEFAULT_HOMEPAGE_CONFIG: HomePageConfig = {
   logoUrl: "",
   logoText: "PawShield",
-  logoTagline: "Verified Pet Care Network",
+  logoTagline: "Trusted Neighborhood Pet Care",
   
-  heroHeadline: "Loving, Verified Pet Sitters in Your Neighborhood.",
-  heroSubheadline: "PawShield connects caring pet parents with background-checked local sitters for cage-free home boarding, house sitting, drop-in visits, and daily dog walking.",
-  heroPrimaryBtnText: "Find a Sitter Now",
-  heroSecondaryBtnText: "Become a Sitter",
+  heroHeadline: "Find Loving, Available Pet Sitters for Your Precious Pets.",
+  heroSubheadline: "Connect with background-checked caregivers ready to welcome your dog or cat for cage-free home boarding, house sitting, drop-in visits, and daily walks.",
+  heroPrimaryBtnText: "Find Available Sitters",
+  heroSecondaryBtnText: "Become a Pet Sitter",
   heroStyle: "slate",
   heroImageUrl: "",
 
-  whyTitle: "Why Choose PawShield Pet Care?",
-  whySubtitle: "We prioritize safety, verified trust, and health above all else with transparent pricing in Philippine Pesos.",
+  whyTitle: "Why Pet Parents Trust Us With Their Beloved Pets",
+  whySubtitle: "Every caregiver profile is screened so you can travel or work with complete peace of mind.",
   featureCards: [
     {
       id: "card-1",
@@ -160,7 +161,7 @@ export const DEFAULT_HOMEPAGE_CONFIG: HomePageConfig = {
       location: "BGC, Taguig",
       rating: 5,
       review: "I was super nervous leaving Mochi for a 5-day work trip, but our sitter Maria sent hourly video check-ins and photo logs. The escrow payment gave me complete peace of mind!",
-      avatarUrl: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80",
+      avatarUrl: DEFAULT_MEDIA.avatarPetParentOne,
     },
     {
       id: "test-2",
@@ -170,7 +171,7 @@ export const DEFAULT_HOMEPAGE_CONFIG: HomePageConfig = {
       location: "Makati City",
       rating: 5,
       review: "PawShield is hands down the most trustworthy pet care platform in the Philippines. Both of my goldens have special dietary routines, and their sitter followed every instruction to the letter.",
-      avatarUrl: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80",
+      avatarUrl: DEFAULT_MEDIA.avatarPetParentTwo,
     },
     {
       id: "test-3",
@@ -180,7 +181,7 @@ export const DEFAULT_HOMEPAGE_CONFIG: HomePageConfig = {
       location: "Quezon City",
       rating: 5,
       review: "Cats hate traveling or boarding in noisy vet cages. Having a verified drop-in cat sitter come to our condo kept Oreo relaxed and purring happily the whole weekend!",
-      avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80",
+      avatarUrl: DEFAULT_MEDIA.avatarPetParentThree,
     },
   ],
 

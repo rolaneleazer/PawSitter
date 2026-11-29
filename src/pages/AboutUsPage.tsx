@@ -1,63 +1,125 @@
-import { ShieldCheck, Heart, Users, Award, Sparkles, CheckCircle2 } from "lucide-react";
+import { ShieldCheck, Heart, Award, CheckCircle2 } from "lucide-react";
 import { Link } from "react-router";
+import { useSiteConfig } from "../lib/SiteConfigContext";
+import { DEFAULT_MEDIA } from "../lib/defaultMedia";
 
 export function AboutUsPage() {
+  const { siteConfig } = useSiteConfig();
+  const page = siteConfig.pages.about;
+  const theme = siteConfig.theme;
+  const heroPhoto = page.heroImageUrl || DEFAULT_MEDIA.aboutPetSafety;
+
+  const renderIcon = (icon?: string) => {
+    if (icon === "Award") return <Award className="w-6 h-6" style={{ color: theme.brandPrimary }} />;
+    if (icon === "Heart") return <Heart className="w-6 h-6 text-rose-500" />;
+    if (icon === "CheckCircle2") return <CheckCircle2 className="w-6 h-6" style={{ color: theme.brandPrimary }} />;
+    return <ShieldCheck className="w-6 h-6" style={{ color: theme.brandPrimary }} />;
+  };
+
   return (
-    <div className="container mx-auto px-4 py-12 max-w-4xl">
-      <div className="border-b border-slate-200 pb-8 mb-8 text-center sm:text-left">
-        <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-50 text-blue-700 text-xs font-semibold rounded-full mb-3 border border-blue-100">
-          <ShieldCheck className="w-4 h-4 text-blue-600" />
-          <span>About PawShield & Our Mission</span>
+    <div className="container mx-auto px-4 py-12 max-w-5xl space-y-12">
+      {/* Header & Mission Story Photo */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center border-b pb-10" style={{ borderColor: theme.borderColor }}>
+        <div className="lg:col-span-7 space-y-4">
+          {page.kicker && (
+            <p className="text-xs font-bold uppercase tracking-wider" style={{ color: theme.brandPrimary }}>
+              {page.kicker}
+            </p>
+          )}
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight" style={{ color: theme.textPrimary }}>
+            {page.headline}
+          </h1>
+          <p className="text-base leading-relaxed" style={{ color: theme.textMuted }}>
+            {page.subheadline}
+          </p>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <Link
+              to={page.primaryBtnUrl || "/search"}
+              className="px-5 py-2.5 rounded-xl text-xs font-bold transition-opacity hover:opacity-90"
+              style={{ backgroundColor: theme.primaryBtnBg, color: theme.primaryBtnText }}
+            >
+              {page.primaryBtnText || "Find an Available Sitter"}
+            </Link>
+            <Link
+              to={page.secondaryBtnUrl || "/become-a-sitter"}
+              className="px-5 py-2.5 rounded-xl text-xs font-bold border transition-colors"
+              style={{
+                backgroundColor: theme.secondaryBtnBg,
+                color: theme.secondaryBtnText,
+                borderColor: theme.secondaryBtnBorder,
+              }}
+            >
+              {page.secondaryBtnText || "Become a Caregiver"}
+            </Link>
+          </div>
         </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-          Safe, Verified Pet Care in Every Neighborhood
-        </h1>
-        <p className="text-base text-slate-600 mt-2 max-w-2xl">
-          We built PawShield to deliver absolute peace of mind for pet parents and empowering financial independence for dedicated animal caregivers.
-        </p>
+
+        <div className="lg:col-span-5">
+          <div className="rounded-2xl overflow-hidden border shadow-md aspect-[4/3]" style={{ borderColor: theme.borderColor }}>
+            <img
+              src={heroPhoto}
+              alt={page.heroImageAlt || "Friendly pet caregiver welcoming a dog"}
+              className="w-full h-full object-cover"
+              referrerPolicy="no-referrer"
+            />
+          </div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-          <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <h3 className="font-bold text-slate-900">Background Checked</h3>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Every sitter undergoes identity verification, criminal history screening, and reference validation before accepting bookings.
+      {/* Mission Pillars */}
+      <div>
+        <div className="mb-6">
+          <h2 className="text-2xl font-extrabold tracking-tight" style={{ color: theme.textPrimary }}>
+            {page.sectionTitle}
+          </h2>
+          <p className="text-sm mt-1" style={{ color: theme.textMuted }}>
+            {page.sectionSubtitle}
           </p>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-          <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center">
-            <Award className="w-6 h-6" />
-          </div>
-          <h3 className="font-bold text-slate-900">Real-Time Verification</h3>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Live GPS check-in cards, potty tracking, medication checklists, and photo updates delivered right to your smartphone.
-          </p>
-        </div>
-
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-          <div className="w-10 h-10 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center">
-            <Sparkles className="w-6 h-6" />
-          </div>
-          <h3 className="font-bold text-slate-900">Transparent Monetization</h3>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Funded by modest platform service fees and policy-compliant Google AdSense contextual advertising to keep sitter commissions low.
-          </p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {page.cards.map((card, idx) => (
+            <div
+              key={card.id || idx}
+              className="p-6 rounded-2xl border shadow-xs space-y-3"
+              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+            >
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center"
+                style={{ backgroundColor: theme.sectionAltBg }}
+              >
+                {renderIcon(card.icon)}
+              </div>
+              <h3 className="font-bold text-base" style={{ color: theme.textPrimary }}>
+                {card.title}
+              </h3>
+              <p className="text-xs leading-relaxed" style={{ color: theme.textMuted }}>
+                {card.description}
+              </p>
+            </div>
+          ))}
         </div>
       </div>
 
-      <div className="bg-slate-50 p-8 rounded-2xl border border-slate-200 space-y-4 text-sm text-slate-700 leading-relaxed">
-        <h2 className="text-lg font-bold text-slate-900">Publisher & Editorial Integrity</h2>
-        <p>
-          PawShield maintains strict editorial standards. All sitter profiles are reviewed by human trust-and-safety specialists. User reviews are 100% verified from confirmed completed stays. Our advertising partnerships, including Google AdSense, do not influence search ranking or sitter qualification standards.
-        </p>
-        <div className="pt-4 flex flex-wrap gap-4 text-xs font-semibold">
-          <Link to="/search" className="text-blue-600 hover:underline">Browse Verified Sitters</Link>
-          <Link to="/become-a-sitter" className="text-blue-600 hover:underline">Apply to Become a Sitter</Link>
-          <Link to="/contact" className="text-blue-600 hover:underline">Publisher Contact</Link>
+      {/* Story Section */}
+      <div
+        className="p-8 rounded-2xl border space-y-4 text-sm leading-relaxed"
+        style={{ backgroundColor: theme.sectionAltBg, borderColor: theme.borderColor, color: theme.textMuted }}
+      >
+        <h2 className="text-xl font-bold" style={{ color: theme.textPrimary }}>
+          {page.bodyTitle}
+        </h2>
+        <p className="whitespace-pre-line">{page.bodyContent}</p>
+        <div className="pt-3 flex flex-wrap gap-5 text-xs font-semibold">
+          <Link to="/search" className="hover:underline" style={{ color: theme.brandPrimary }}>
+            Browse Available Sitters
+          </Link>
+          <Link to="/become-a-sitter" className="hover:underline" style={{ color: theme.brandPrimary }}>
+            Apply as a Caregiver
+          </Link>
+          <Link to="/contact" className="hover:underline" style={{ color: theme.brandPrimary }}>
+            Contact Pet Care Support
+          </Link>
         </div>
       </div>
     </div>

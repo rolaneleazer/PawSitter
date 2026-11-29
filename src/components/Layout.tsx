@@ -1,25 +1,20 @@
 import { Outlet, Link, useNavigate, useLocation } from "react-router";
 import { useAuth } from "../lib/AuthContext";
-import { 
-  LogIn, 
-  LogOut, 
-  Search, 
-  Map, 
-  Calendar, 
-  Settings, 
-  ShieldCheck, 
-  Menu, 
-  X, 
-  Bell, 
-  Heart, 
-  Info, 
-  Sparkles, 
-  Coffee, 
+import {
+  LogIn,
+  LogOut,
+  Search,
+  Calendar,
+  ShieldCheck,
+  Menu,
+  X,
+  Bell,
   MessageSquare,
   Home,
   User as UserIcon,
   ChevronLeft,
-  Star
+  Star,
+  Sliders,
 } from "lucide-react";
 import { useState } from "react";
 import { Footer } from "./Footer";
@@ -28,13 +23,14 @@ import { NotificationBell } from "./NotificationBell";
 import { CurrencySelector } from "./CurrencySelector";
 import { BrandLogo } from "./BrandLogo";
 import { HomePageCustomizerModal } from "./HomePageCustomizerModal";
-import { useHomePage } from "../lib/HomePageContext";
+import { CorePagesQuickEditDrawer } from "./CorePagesQuickEditDrawer";
+import { resolveCorePageKey, useSiteConfig } from "../lib/SiteConfigContext";
 import { AuthModal } from "./AuthModal";
 import { MicroOnboardingCoachmarks } from "./MicroOnboardingCoachmarks";
 
 export function Layout() {
-  const { user, dbUser, loading, login, logout } = useAuth();
-  const { setIsCustomizerOpen } = useHomePage();
+  const { user, dbUser, loading, logout } = useAuth();
+  const { siteConfig, openQuickEdit } = useSiteConfig();
   const navigate = useNavigate();
   const location = useLocation();
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -42,30 +38,61 @@ export function Layout() {
 
   const isPetSitter = dbUser?.role === "PET_SITTER";
   const isAdmin = dbUser?.role === "ADMIN";
-  const isSitterOrAdmin = isPetSitter || isAdmin;
   const isRootPage = location.pathname === "/";
+  const isAdminRoute = location.pathname.startsWith("/admin");
+
+  const { header, theme } = siteConfig;
+  const visibleNavLinks = (header.navLinks || []).filter((lnk) => {
+    if (!lnk.visible) return false;
+    if (isPetSitter && lnk.path === "/search") return false;
+    return true;
+  });
 
   const handleRoleBasedLogout = async () => {
     const currentRole = dbUser?.role;
     await logout();
     setMobileMenuOpen(false);
-    // Role-based default destination routing
     if (currentRole === "PET_SITTER") {
       navigate("/sitter", { replace: true });
     } else if (currentRole === "ADMIN") {
       navigate("/admin", { replace: true });
     } else {
-      // Pet Owner / Guest defaults to Home
       navigate("/", { replace: true });
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans">
-      <header className="sticky top-0 z-40 w-full bg-white border-b border-slate-200 shadow-sm">
-        <div className="w-full px-4 sm:px-6 lg:px-8 xl:px-10 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            {/* Dedicated Circular Back Button on sub-pages (prevents browser swipe form reset) */}
+    <div
+      className="min-h-screen flex flex-col font-sans"
+      style={{
+        backgroundColor: theme.canvasBg,
+        color: theme.textPrimary,
+      }}
+    >
+      {/* Optional Customizable Announcement Bar */}
+      {header.showAnnouncement && header.announcementText && !isAdminRoute && (
+        <div
+          className="w-full py-1.5 px-4 text-center text-xs font-medium"
+          style={{
+            backgroundColor: header.announcementBg,
+            color: header.announcementTextColor,
+          }}
+        >
+          <p className="max-w-6xl mx-auto truncate">{header.announcementText}</p>
+        </div>
+      )}
+
+      <header
+        className={`${header.sticky ? "sticky top-0 z-40" : "relative z-40"} w-full border-b`}
+        style={{
+          backgroundColor: theme.headerBg,
+          color: theme.headerText,
+          borderColor: theme.headerBorder,
+        }}
+      >
+        <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          {/* Left Zone: Back button (mobile sub-pages) + Brand Logo */}
+          <div className="flex items-center gap-2 shrink-0">
             {!isRootPage && (
               <button
                 type="button"
@@ -79,256 +106,268 @@ export function Layout() {
             <BrandLogo showTagline={false} size="md" />
           </div>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-5">
-            {/* Find a Sitter is disabled/hidden for Pet Sitters */}
-            {!isPetSitter && (
-              <Link to="/search" className="text-sm font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 transition-colors">
-                <Search className="h-4 w-4" /> Find a Sitter
+          {/* Center Zone: Clean 1-row Navigation */}
+          <nav className="hidden md:flex items-center gap-5 min-w-0">
+            {visibleNavLinks.map((lnk) => {
+              const active =
+                lnk.path === "/"
+                  ? location.pathname === "/"
+                  : location.pathname.startsWith(lnk.path);
+              return (
+                <Link
+                  key={lnk.id}
+                  to={lnk.path}
+                  className="text-sm font-semibold whitespace-nowrap shrink-0 transition-opacity hover:opacity-80"
+                  style={{
+                    color: active ? theme.brandPrimary : theme.headerText,
+                  }}
+                >
+                  {lnk.label}
+                </Link>
+              );
+            })}
+
+            {user && isPetSitter && (
+              <>
+                <Link
+                  to="/sitter/dashboard"
+                  className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
+                  style={{ color: theme.brandPrimary }}
+                >
+                  Sitter Hub
+                </Link>
+                <Link
+                  to="/sitter/inbox"
+                  className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
+                  style={{ color: theme.headerText }}
+                >
+                  Inbox
+                </Link>
+              </>
+            )}
+
+            {user && !isPetSitter && !isAdmin && (
+              <Link
+                to="/my-bookings"
+                className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
+                style={{ color: theme.brandPrimary }}
+              >
+                My Bookings
               </Link>
             )}
 
-            {/* Coffee Fund is exclusively for Platform ADMIN */}
             {isAdmin && (
-              <Link to="/coffee" className="text-sm font-semibold text-amber-800 hover:text-amber-950 flex items-center gap-1.5 bg-amber-50/90 px-2.5 py-1 rounded-xl border border-amber-200 transition-colors">
-                <Coffee className="h-4 w-4 text-amber-600" /> Coffee Fund
+              <Link
+                to="/admin/pages-studio"
+                className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
+                style={{ color: theme.brandAccent }}
+              >
+                Admin Studio
               </Link>
-            )}
-
-            {/* Public Links visible when logged out for AdSense compliance */}
-            {!user ? (
-              <>
-                <Link to="/become-a-sitter" className="text-sm font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 transition-colors">
-                  <Heart className="h-4 w-4 text-rose-500" /> Become a Sitter
-                </Link>
-                <Link to="/about" className="text-sm font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 transition-colors">
-                  <Info className="h-4 w-4 text-slate-400" /> About Us
-                </Link>
-              </>
-            ) : (
-              /* Authenticated Member / Sitter Modules */
-              <>
-                {isPetSitter && (
-                  <>
-                    <Link to="/sitter/dashboard" className="text-sm font-semibold text-purple-700 hover:text-purple-900 flex items-center gap-1.5 bg-purple-50 px-2.5 py-1 rounded-xl border border-purple-200 transition-colors">
-                      <Calendar className="h-4 w-4 text-purple-600" /> Sitter Hub & Bookings
-                    </Link>
-                    <Link to="/reviews" className="text-sm font-semibold text-amber-700 hover:text-amber-900 flex items-center gap-1.5 bg-amber-50/80 px-2.5 py-1 rounded-xl border border-amber-200 transition-colors">
-                      <Star className="h-4 w-4 text-amber-500 fill-amber-400" /> Reviews & Ratings
-                    </Link>
-                    <Link to="/sitter/inbox" className="text-sm font-semibold text-indigo-700 hover:text-indigo-900 flex items-center gap-1.5 bg-indigo-50 px-2.5 py-1 rounded-xl border border-indigo-200 transition-colors">
-                      <MessageSquare className="h-4 w-4 text-indigo-600" /> Messages & Inbox
-                    </Link>
-                  </>
-                )}
-
-                {!isPetSitter && !isAdmin && (
-                  <>
-                    <Link to="/my-bookings" className="text-sm font-semibold text-emerald-700 hover:text-emerald-900 flex items-center gap-1.5 bg-emerald-50/70 px-2.5 py-1 rounded-xl border border-emerald-200 transition-colors">
-                      <Calendar className="h-4 w-4 text-emerald-600" /> My Bookings & Orders
-                    </Link>
-                    <Link to="/reviews" className="text-sm font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 transition-colors">
-                      <Star className="h-4 w-4 text-amber-500" /> Reviews & Ratings
-                    </Link>
-                  </>
-                )}
-
-                {isAdmin && (
-                  <>
-                    <Link to="/admin/command-center" className="text-sm font-semibold text-purple-900 hover:text-purple-950 flex items-center gap-1.5 bg-purple-50 px-2.5 py-1 rounded-xl border border-purple-200 transition-colors shadow-xs">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                      Office Map
-                    </Link>
-                    <Link to="/reviews" className="text-sm font-semibold text-purple-800 hover:text-purple-950 flex items-center gap-1.5 bg-purple-50 px-2.5 py-1 rounded-xl border border-purple-200 transition-colors">
-                      <Star className="h-4 w-4 text-amber-500 fill-amber-400" /> Reviews Center
-                    </Link>
-                    <Link to="/sitter/inbox" className="text-sm font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 transition-colors">
-                      <MessageSquare className="h-4 w-4 text-indigo-600" /> Sitter Inbox
-                    </Link>
-                    <Link to="/admin" className="text-sm font-semibold text-amber-800 hover:text-amber-900 flex items-center gap-1.5 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200/80 transition-colors">
-                      <ShieldCheck className="h-4 w-4 text-amber-600" /> Platform Admin
-                    </Link>
-                  </>
-                )}
-              </>
             )}
           </nav>
 
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            {/* Currency Switcher (Default: Philippine Peso ₱) */}
+          {/* Right Zone: Currency, Notifications, Primary CTA & Auth */}
+          <div className="flex items-center gap-2.5 shrink-0">
             <CurrencySelector variant="header" />
 
             {user && <NotificationBell />}
 
-            {!loading && (
-              user ? (
-                <div className="flex items-center gap-3">
-                  <Link to="/profile" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
+            {!isPetSitter && header.primaryCtaLabel && (
+              <Link
+                to={header.primaryCtaPath || "/search"}
+                className="hidden lg:inline-flex items-center justify-center px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: theme.primaryBtnBg,
+                  color: theme.primaryBtnText,
+                }}
+              >
+                {header.primaryCtaLabel}
+              </Link>
+            )}
+
+            {!loading &&
+              (user ? (
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link
+                    to="/profile"
+                    className="flex items-center gap-2 hover:opacity-85 transition-opacity shrink-0"
+                  >
                     <div className="hidden sm:block text-right">
-                      <p className="text-sm font-bold leading-none text-slate-900">{dbUser?.name || user.displayName || "My Profile"}</p>
-                      <p className="text-[11px] text-emerald-700 font-semibold mt-0.5">{dbUser?.role || "Member"}</p>
+                      <p
+                        className="text-xs font-bold leading-none whitespace-nowrap"
+                        style={{ color: theme.headerText }}
+                      >
+                        {dbUser?.name || user.displayName || "My Profile"}
+                      </p>
+                      <p
+                        className="text-[11px] font-medium mt-0.5 whitespace-nowrap"
+                        style={{ color: theme.brandPrimary }}
+                      >
+                        {dbUser?.role === "PET_SITTER"
+                          ? "Caregiver"
+                          : dbUser?.role === "ADMIN"
+                          ? "Administrator"
+                          : "Pet Parent"}
+                      </p>
                     </div>
                     {dbUser?.profilePicture || user.photoURL ? (
                       <img
                         key={dbUser?.profilePicture || user.photoURL || "avatar"}
                         src={dbUser?.profilePicture || user.photoURL || ""}
-                        alt="Avatar"
-                        className="w-9 h-9 rounded-full border border-slate-200 object-cover shadow-xs"
+                        alt="Profile avatar"
+                        className="w-8 h-8 rounded-full border object-cover shrink-0"
+                        style={{ borderColor: theme.borderColor }}
                         referrerPolicy="no-referrer"
                       />
                     ) : (
-                      <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center justify-center text-xs font-bold">
+                      <div
+                        className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
+                        style={{
+                          backgroundColor: theme.sectionAltBg,
+                          color: theme.brandPrimary,
+                        }}
+                      >
                         {((dbUser?.name || user.displayName || user.email)?.[0] || "U").toUpperCase()}
                       </div>
                     )}
                   </Link>
-                  <button onClick={handleRoleBasedLogout} className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors" title="Log Out">
-                    <LogOut className="h-5 w-5" />
+                  <button
+                    type="button"
+                    onClick={handleRoleBasedLogout}
+                    className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors shrink-0"
+                    title="Log Out"
+                    aria-label="Log Out"
+                  >
+                    <LogOut className="h-4 w-4" />
                   </button>
                 </div>
               ) : (
-                <button
-                  id="header-sign-in-btn"
-                  onClick={() => setAuthModalOpen(true)}
-                  className="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95"
-                >
-                  Sign In
-                </button>
-              )
-            )}
+                header.showSignInButton && (
+                  <button
+                    id="header-sign-in-btn"
+                    type="button"
+                    onClick={() => setAuthModalOpen(true)}
+                    className="px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-colors hover:opacity-90"
+                    style={{
+                      backgroundColor: theme.secondaryBtnBg,
+                      color: theme.secondaryBtnText,
+                      borderColor: theme.secondaryBtnBorder,
+                    }}
+                  >
+                    Sign In
+                  </button>
+                )
+              ))}
 
             {/* Mobile menu toggle */}
             <button
+              type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
+              className="md:hidden p-2 rounded-lg hover:bg-slate-100 shrink-0"
+              style={{ color: theme.headerText }}
               aria-label="Toggle navigation menu"
             >
-              {mobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile dropdown menu - AdSense Compliant */}
+        {/* Mobile dropdown menu */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1.5">
-            {!isPetSitter && (
+          <div
+            className="md:hidden border-t px-4 py-3 space-y-2"
+            style={{
+              backgroundColor: theme.headerBg,
+              borderColor: theme.headerBorder,
+            }}
+          >
+            {visibleNavLinks.map((lnk) => (
               <Link
-                to="/search"
+                key={lnk.id}
+                to={lnk.path}
                 onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center gap-2 py-2 text-sm font-medium text-slate-700 hover:text-slate-900"
+                className="block py-2 text-sm font-semibold hover:opacity-80"
+                style={{ color: theme.headerText }}
               >
-                <Search className="h-4 w-4 text-slate-500" /> Find a Sitter
+                {lnk.label}
               </Link>
+            ))}
+
+            {!isPetSitter && header.primaryCtaLabel && (
+              <Link
+                to={header.primaryCtaPath || "/search"}
+                onClick={() => setMobileMenuOpen(false)}
+                className="block w-full text-center py-2.5 rounded-xl text-xs font-bold mt-2"
+                style={{
+                  backgroundColor: theme.primaryBtnBg,
+                  color: theme.primaryBtnText,
+                }}
+              >
+                {header.primaryCtaLabel}
+              </Link>
+            )}
+
+            {user && !isPetSitter && (
+              <Link
+                to="/my-bookings"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-2 py-2 text-sm font-semibold"
+                style={{ color: theme.brandPrimary }}
+              >
+                <Calendar className="h-4 w-4" /> My Bookings
+              </Link>
+            )}
+
+            {user && isPetSitter && (
+              <>
+                <Link
+                  to="/sitter/dashboard"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 py-2 text-sm font-semibold"
+                  style={{ color: theme.brandPrimary }}
+                >
+                  <Calendar className="h-4 w-4" /> Sitter Hub & Bookings
+                </Link>
+                <Link
+                  to="/sitter/inbox"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 py-2 text-sm font-semibold"
+                >
+                  <MessageSquare className="h-4 w-4" /> Messages & Inbox
+                </Link>
+              </>
             )}
 
             {isAdmin && (
-              <Link
-                to="/coffee"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center gap-2 py-2 text-sm font-medium text-amber-800 hover:text-amber-950 bg-amber-50/80 px-3 rounded-xl border border-amber-200/80"
-              >
-                <Coffee className="h-4 w-4 text-amber-600" /> Coffee Fund
-              </Link>
+              <>
+                <Link
+                  to="/admin/pages-studio"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 py-2 text-sm font-semibold"
+                  style={{ color: theme.brandAccent }}
+                >
+                  <Sliders className="h-4 w-4" /> Core Pages & Brand Studio
+                </Link>
+                <Link
+                  to="/admin"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 py-2 text-sm font-semibold"
+                >
+                  <ShieldCheck className="h-4 w-4" /> Admin Console
+                </Link>
+              </>
             )}
 
-            {!user ? (
-              <>
-                <Link
-                  to="/become-a-sitter"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 py-2 text-sm font-medium text-slate-700 hover:text-slate-900"
-                >
-                  <Heart className="h-4 w-4 text-rose-500" /> Become a Verified Sitter
-                </Link>
-                <Link
-                  to="/about"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 py-2 text-sm font-medium text-slate-700 hover:text-slate-900"
-                >
-                  <Info className="h-4 w-4 text-slate-500" /> About Us
-                </Link>
-                <Link
-                  to="/terms"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 py-2 text-sm font-medium text-slate-700 hover:text-slate-900"
-                >
-                  <ShieldCheck className="h-4 w-4 text-emerald-600" /> Safety & Escrow Guarantee
-                </Link>
-              </>
-            ) : (
-              <>
-                {!isPetSitter && (
-                  <Link
-                    to="/my-bookings"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center gap-2 py-2 text-sm font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50/70 px-3 rounded-xl border border-emerald-200/80"
-                  >
-                    <Calendar className="h-4 w-4 text-emerald-600" /> My Bookings & Orders
-                  </Link>
-                )}
-
-                {isPetSitter && (
-                  <>
-                    <Link
-                      to="/sitter/dashboard"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-2 py-2 text-sm font-semibold text-purple-700 hover:text-purple-900 bg-purple-50 px-3 rounded-xl border border-purple-200"
-                    >
-                      <Calendar className="h-4 w-4 text-purple-600" /> Sitter Hub & Bookings
-                    </Link>
-                    <Link
-                      to="/sitter/inbox"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-2 py-2 text-sm font-semibold text-indigo-700 hover:text-indigo-900 bg-indigo-50 px-3 rounded-xl border border-indigo-200"
-                    >
-                      <MessageSquare className="h-4 w-4 text-indigo-600" /> Messages & Inbox
-                    </Link>
-                  </>
-                )}
-
-                {isAdmin && (
-                  <Link
-                    to="/sitter/inbox"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center gap-2 py-2 text-sm font-medium text-slate-700 hover:text-slate-900"
-                  >
-                    <MessageSquare className="h-4 w-4 text-indigo-600" /> Sitter Schedule & Inbox
-                  </Link>
-                )}
-                <Link
-                  to="/notifications"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 py-2 text-sm font-medium text-emerald-700 hover:text-emerald-900 bg-emerald-50/50 px-3 rounded-lg border border-emerald-200"
-                >
-                  <Bell className="h-4 w-4 text-emerald-600" /> Notifications & Activity
-                </Link>
-                {isAdmin && (
-                  <>
-                    <Link
-                      to="/admin/command-center"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-2 py-2 text-sm font-semibold text-purple-900 hover:text-purple-950 bg-purple-50 px-3 rounded-lg border border-purple-200"
-                    >
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                      2.5D Office Command Map
-                    </Link>
-                    <Link
-                      to="/admin"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-2 py-2 text-sm font-semibold text-amber-700 hover:text-amber-900 bg-amber-50 px-3 rounded-lg border border-amber-200"
-                    >
-                      <ShieldCheck className="h-4 w-4 text-amber-600" /> Platform Admin Console
-                    </Link>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={handleRoleBasedLogout}
-                  className="w-full flex items-center gap-2 py-2 text-sm font-semibold text-rose-600 hover:text-rose-800 bg-rose-50/50 hover:bg-rose-50 px-3 rounded-lg border border-rose-200 transition-colors text-left"
-                >
-                  <LogOut className="h-4 w-4 text-rose-500" /> Log Out ({dbUser?.role || "Account"})
-                </button>
-              </>
+            {user && (
+              <button
+                type="button"
+                onClick={handleRoleBasedLogout}
+                className="w-full flex items-center gap-2 py-2 text-sm font-semibold text-rose-600 text-left border-t pt-2.5"
+                style={{ borderColor: theme.borderColor }}
+              >
+                <LogOut className="h-4 w-4" /> Log Out
+              </button>
             )}
           </div>
         )}
@@ -338,100 +377,133 @@ export function Layout() {
         <Outlet />
       </main>
 
-      {/* Mobile Bottom Navigation Bar: Ergonomic Thumb-Zone Reach (Lower 30% of Viewport) */}
-      <nav 
+      {/* Admin Quick-Edit Toggle on Public Pages */}
+      {isAdmin && !isAdminRoute && (
+        <div className="fixed bottom-20 md:bottom-6 right-5 z-40">
+          <button
+            type="button"
+            id="open-site-quick-edit-btn"
+            onClick={() => openQuickEdit(resolveCorePageKey(location.pathname))}
+            className="px-4 py-2.5 rounded-xl shadow-lg border border-white/20 flex items-center gap-2 text-xs font-bold transition-transform hover:-translate-y-0.5 active:scale-95 whitespace-nowrap"
+            style={{
+              backgroundColor: theme.primaryBtnBg,
+              color: theme.primaryBtnText,
+            }}
+            title="Edit this page's copy, pictures, colors, buttons, header, or favicon"
+          >
+            <Sliders className="w-4 h-4" />
+            <span>Edit Page & Site</span>
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
         aria-label="Mobile Bottom Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] px-2 py-1.5 flex justify-around items-center safe-area-bottom"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 backdrop-blur-md border-t px-2 py-1.5 flex justify-around items-center"
+        style={{
+          backgroundColor: theme.headerBg,
+          borderColor: theme.headerBorder,
+        }}
       >
         <Link
           to="/"
-          className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all ${
-            location.pathname === "/" ? "text-purple-700 font-bold" : "text-slate-500 hover:text-slate-900"
-          }`}
+          className="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-[10px]"
+          style={{ color: location.pathname === "/" ? theme.brandPrimary : theme.textMuted }}
         >
-          <Home className={`w-5 h-5 ${location.pathname === "/" ? "stroke-[2.5]" : "stroke-[1.8]"}`} />
-          <span className="text-[10px] mt-0.5 tracking-tight">Home</span>
+          <Home className="w-5 h-5" />
+          <span className="mt-0.5 font-semibold">Home</span>
         </Link>
 
         {!isPetSitter ? (
           <Link
             to="/search"
-            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all ${
-              location.pathname.startsWith("/search") ? "text-purple-700 font-bold" : "text-slate-500 hover:text-slate-900"
-            }`}
+            className="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-[10px]"
+            style={{
+              color: location.pathname.startsWith("/search")
+                ? theme.brandPrimary
+                : theme.textMuted,
+            }}
           >
-            <Search className={`w-5 h-5 ${location.pathname.startsWith("/search") ? "stroke-[2.5]" : "stroke-[1.8]"}`} />
-            <span className="text-[10px] mt-0.5 tracking-tight">Find Sitters</span>
+            <Search className="w-5 h-5" />
+            <span className="mt-0.5 font-semibold">Find Sitters</span>
           </Link>
         ) : (
           <Link
             to="/sitter/dashboard"
-            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all ${
-              location.pathname.startsWith("/sitter/dashboard") ? "text-purple-700 font-bold" : "text-slate-500 hover:text-slate-900"
-            }`}
+            className="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-[10px]"
+            style={{
+              color: location.pathname.startsWith("/sitter/dashboard")
+                ? theme.brandPrimary
+                : theme.textMuted,
+            }}
           >
-            <Calendar className={`w-5 h-5 ${location.pathname.startsWith("/sitter/dashboard") ? "stroke-[2.5]" : "stroke-[1.8]"}`} />
-            <span className="text-[10px] mt-0.5 tracking-tight">Sitter Hub</span>
+            <Calendar className="w-5 h-5" />
+            <span className="mt-0.5 font-semibold">Sitter Hub</span>
           </Link>
         )}
 
         <Link
-          to={isPetSitter || isAdmin ? "/sitter/inbox" : (user ? "/notifications" : "/terms")}
-          className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all ${
-            location.pathname.includes("inbox") || location.pathname.includes("notifications") 
-              ? "text-purple-700 font-bold" 
-              : "text-slate-500 hover:text-slate-900"
-          }`}
+          to={isPetSitter || isAdmin ? "/sitter/inbox" : user ? "/notifications" : "/guides"}
+          className="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-[10px]"
+          style={{
+            color:
+              location.pathname.includes("inbox") ||
+              location.pathname.includes("guides") ||
+              location.pathname.includes("notifications")
+                ? theme.brandPrimary
+                : theme.textMuted,
+          }}
         >
           {isPetSitter || isAdmin ? (
-            <MessageSquare className={`w-5 h-5 ${location.pathname.includes("inbox") ? "stroke-[2.5]" : "stroke-[1.8]"}`} />
+            <MessageSquare className="w-5 h-5" />
+          ) : user ? (
+            <Bell className="w-5 h-5" />
           ) : (
-            <ShieldCheck className={`w-5 h-5 ${location.pathname.includes("notifications") || location.pathname.includes("terms") ? "stroke-[2.5]" : "stroke-[1.8]"}`} />
+            <Star className="w-5 h-5" />
           )}
-          <span className="text-[10px] mt-0.5 tracking-tight">
-            {isPetSitter || isAdmin ? "Inbox" : "Protection"}
+          <span className="mt-0.5 font-semibold">
+            {isPetSitter || isAdmin ? "Inbox" : user ? "Alerts" : "Guides"}
           </span>
         </Link>
 
         {user ? (
           <Link
             to="/profile"
-            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all ${
-              location.pathname.startsWith("/profile") ? "text-purple-700 font-bold" : "text-slate-500 hover:text-slate-900"
-            }`}
+            className="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-[10px]"
+            style={{
+              color: location.pathname.startsWith("/profile")
+                ? theme.brandPrimary
+                : theme.textMuted,
+            }}
           >
-            {dbUser?.profilePicture || user.photoURL ? (
-              <img
-                src={dbUser?.profilePicture || user.photoURL || ""}
-                alt="Profile"
-                className="w-5 h-5 rounded-full object-cover border border-purple-200"
-              />
-            ) : (
-              <UserIcon className={`w-5 h-5 ${location.pathname.startsWith("/profile") ? "stroke-[2.5]" : "stroke-[1.8]"}`} />
-            )}
-            <span className="text-[10px] mt-0.5 tracking-tight">Account</span>
+            <UserIcon className="w-5 h-5" />
+            <span className="mt-0.5 font-semibold">Account</span>
           </Link>
         ) : (
           <button
+            type="button"
             onClick={() => setAuthModalOpen(true)}
-            className="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-slate-500 hover:text-purple-700 transition-all"
+            className="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-[10px]"
+            style={{ color: theme.textMuted }}
           >
-            <LogIn className="w-5 h-5 stroke-[1.8]" />
-            <span className="text-[10px] mt-0.5 tracking-tight">Sign In</span>
+            <LogIn className="w-5 h-5" />
+            <span className="mt-0.5 font-semibold">Sign In</span>
           </button>
         )}
       </nav>
 
       <Footer />
       <CookieConsentBanner />
+      <CorePagesQuickEditDrawer />
       <HomePageCustomizerModal />
       <MicroOnboardingCoachmarks />
 
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        title="Sign In to PawShield"
-        subtitle="Create an account using our registration form or sign in with Google."
+        title={`Sign In to ${siteConfig.global.siteName}`}
+        subtitle="Sign in or create an account to book a verified pet sitter."
       />
     </div>
   );

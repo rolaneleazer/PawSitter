@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../components/ToastContext";
 import { useNavigate } from "react-router";
+import { useSiteConfig } from "../lib/SiteConfigContext";
 import {
   Heart,
   MapPin,
@@ -56,6 +57,11 @@ export function BecomeSitterPage() {
   const { user, dbUser, loginWithGoogle, registerWithEmail } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const { siteConfig } = useSiteConfig();
+  const page = siteConfig.pages.becomeSitter;
+  const theme = siteConfig.theme;
+  const idFrontInputRef = useRef<HTMLInputElement>(null);
+  const selfieInputRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [loading, setLoading] = useState(false);
@@ -81,15 +87,36 @@ export function BecomeSitterPage() {
     // Government ID
     idType: PHILIPPINE_IDS[0],
     idNumber: "",
-    idFrontUrl: "https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=600&auto=format&fit=crop&q=80",
+    idFrontUrl: "",
     idBackUrl: "",
-    selfieWithIdUrl: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=600&auto=format&fit=crop&q=80",
+    selfieWithIdUrl: "",
 
     // Disbursement Bank (Optional)
     bankName: PHILIPPINE_BANKS[0],
     bankAccountName: "",
     bankAccountNumber: "",
   });
+
+  const handleImageFileSelect = (
+    file: File | undefined,
+    field: "idFrontUrl" | "selfieWithIdUrl",
+    label: string
+  ) => {
+    if (!file) return;
+    if (file.size > 3 * 1024 * 1024) {
+      toast({ title: "File Too Large", description: `${label} must be under 3MB.`, type: "error" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const result = ev.target?.result as string;
+      if (result) {
+        setFormData((prev) => ({ ...prev, [field]: result }));
+        toast({ title: "Document Attached", description: `${label} uploaded cleanly.`, type: "success" });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   // Auto-fill fields if user logs in or was already logged in
   React.useEffect(() => {
@@ -261,19 +288,46 @@ export function BecomeSitterPage() {
   };
 
   return (
-    <div className="bg-slate-50 min-h-[calc(100vh-64px)] py-12">
-      <div className="container mx-auto px-4 max-w-3xl">
-        
-        {/* Page Header */}
-        <div className="text-center mb-8">
-          <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-sm">
-            <Heart className="w-6 h-6 fill-rose-600" />
-          </div>
-          <h1 className="text-3xl font-black text-slate-900 tracking-tight">Become a PawShield Sitter & Member</h1>
-          <p className="text-sm text-slate-600 max-w-xl mx-auto mt-2 leading-relaxed">
-            Join the trusted pet care network in the Philippines. Fill in your details, submit your government ID, and start receiving pet sitting requests in your neighborhood.
+    <div className="min-h-[calc(100vh-64px)] pb-12" style={{ backgroundColor: theme.canvasBg }}>
+      {/* CMS Hero Banner */}
+      <section
+        className="py-10 px-4 border-b mb-8"
+        style={{
+          backgroundColor: page.heroBgColor || "#0F172A",
+          color: page.heroTextColor || "#FFFFFF",
+          borderColor: theme.borderColor,
+        }}
+      >
+        <div className="container mx-auto max-w-4xl text-center space-y-3">
+          {page.kicker && (
+            <p className="text-xs font-bold uppercase tracking-wider text-teal-300">
+              {page.kicker}
+            </p>
+          )}
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
+            {page.headline}
+          </h1>
+          <p className="text-sm sm:text-base max-w-2xl mx-auto opacity-90 leading-relaxed">
+            {page.subheadline}
           </p>
+
+          {page.cards && page.cards.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-5 text-left">
+              {page.cards.map((card, idx) => (
+                <div
+                  key={card.id || idx}
+                  className="p-4 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs"
+                >
+                  <p className="text-xs font-bold text-white">{card.title}</p>
+                  <p className="text-[11px] text-slate-200 mt-1 leading-relaxed">{card.description}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
+      </section>
+
+      <div className="container mx-auto px-4 max-w-3xl">
 
         {/* Stepper Indicator */}
         <div className="mb-8 max-w-md mx-auto">
@@ -628,29 +682,79 @@ export function BecomeSitterPage() {
 
                   {/* ID Photo Uploads */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="p-4 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50 text-center hover:bg-slate-100/60 transition-colors">
-                      <Upload className="w-6 h-6 text-slate-400 mx-auto mb-2" />
-                      <span className="text-xs font-bold text-slate-700 block">Front of ID Document</span>
-                      <span className="text-[10px] text-slate-400 block mb-3">Clear photo or scan (PNG, JPG, PDF)</span>
+                    <div className="p-4 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50 text-center space-y-2.5">
+                      <Upload className="w-6 h-6 text-slate-400 mx-auto" />
+                      <div>
+                        <span className="text-xs font-bold text-slate-700 block">Front of ID Document</span>
+                        <span className="text-[10px] text-slate-500 block">Clear photo or scan (PNG, JPG)</span>
+                      </div>
+                      <input
+                        ref={idFrontInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleImageFileSelect(e.target.files?.[0], "idFrontUrl", "Front of ID")
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() => idFrontInputRef.current?.click()}
+                        className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-700"
+                      >
+                        Upload ID Photo
+                      </button>
+                      {formData.idFrontUrl && (
+                        <img
+                          src={formData.idFrontUrl}
+                          alt="Front of ID preview"
+                          className="w-full h-24 object-cover rounded-lg border border-slate-200"
+                        />
+                      )}
                       <input
                         type="text"
                         value={formData.idFrontUrl}
                         onChange={(e) => setFormData({ ...formData, idFrontUrl: e.target.value })}
-                        placeholder="ID Document image URL"
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-700"
+                        placeholder="Or paste document image URL"
+                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-700"
                       />
                     </div>
 
-                    <div className="p-4 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50 text-center hover:bg-slate-100/60 transition-colors">
-                      <UserCheck className="w-6 h-6 text-indigo-500 mx-auto mb-2" />
-                      <span className="text-xs font-bold text-slate-700 block">Selfie Holding ID</span>
-                      <span className="text-[10px] text-slate-400 block mb-3">Face clearly visible alongside your ID</span>
+                    <div className="p-4 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50 text-center space-y-2.5">
+                      <UserCheck className="w-6 h-6 text-teal-600 mx-auto" />
+                      <div>
+                        <span className="text-xs font-bold text-slate-700 block">Selfie Holding ID</span>
+                        <span className="text-[10px] text-slate-500 block">Face clearly visible alongside your ID</span>
+                      </div>
+                      <input
+                        ref={selfieInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleImageFileSelect(e.target.files?.[0], "selfieWithIdUrl", "Selfie with ID")
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() => selfieInputRef.current?.click()}
+                        className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-700"
+                      >
+                        Upload Selfie Photo
+                      </button>
+                      {formData.selfieWithIdUrl && (
+                        <img
+                          src={formData.selfieWithIdUrl}
+                          alt="Selfie with ID preview"
+                          className="w-full h-24 object-cover rounded-lg border border-slate-200"
+                        />
+                      )}
                       <input
                         type="text"
                         value={formData.selfieWithIdUrl}
                         onChange={(e) => setFormData({ ...formData, selfieWithIdUrl: e.target.value })}
-                        placeholder="Biometric Selfie photo URL"
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-700"
+                        placeholder="Or paste selfie photo URL"
+                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-700"
                       />
                     </div>
                   </div>
@@ -871,14 +975,18 @@ export function BecomeSitterPage() {
                     <button
                       type="submit"
                       disabled={loading || !declarationAgreed}
-                      className="w-full sm:w-auto px-8 py-3.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 active:scale-95"
+                      className="w-full sm:w-auto px-8 py-3.5 disabled:opacity-50 font-bold text-xs rounded-xl shadow-md transition-opacity hover:opacity-90 flex items-center justify-center gap-2 active:scale-95"
+                      style={{
+                        backgroundColor: theme.primaryBtnBg,
+                        color: theme.primaryBtnText,
+                      }}
                     >
                       {loading ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
                         <CheckCircle2 className="w-4 h-4" />
                       )}
-                      <span>Submit Application & Activate Sitter Profile</span>
+                      <span>{page.primaryBtnText || "Submit Caregiver Application"}</span>
                     </button>
                   </div>
                 </div>

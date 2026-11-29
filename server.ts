@@ -13,6 +13,7 @@ import { paymentsRouter } from "./src/routes/payments.ts";
 import { adminRouter } from "./src/routes/admin.ts";
 import { notificationsRouter } from "./src/routes/notifications.ts";
 import { homepageRouter } from "./src/routes/homepage.ts";
+import { siteConfigRouter } from "./src/routes/siteConfig.ts";
 import { buyMeCoffeeRouter } from "./src/routes/buyMeCoffee.ts";
 import { sitterVerificationsRouter } from "./src/routes/sitterVerifications.ts";
 import { membershipsRouter } from "./src/routes/memberships.ts";
@@ -22,6 +23,16 @@ import { aiSeoContentRouter } from "./src/routes/aiSeoContentAgent.ts";
 import { aiHomepageAgentRouter } from "./src/routes/aiHomepageAgent.ts";
 import { krawlRouter, handleDecoyEnv, handleDecoyBackup } from "./src/routes/krawl.ts";
 import { reviewsRouter } from "./src/routes/reviews.ts";
+import { aiVisibilityRouter } from "./src/routes/aiVisibility.ts";
+import {
+  loadAiVisibilitySettings,
+  loadPublishedGuides,
+  renderLlmsFullTxt,
+  renderLlmsTxt,
+  renderRobotsTxt,
+  renderSitemapXml,
+  resolveEffectiveOrigin,
+} from "./src/services/AiVisibilityService.ts";
 import { SystemMetricsService } from "./src/services/SystemMetricsService.ts";
 import { pool, db, pglite, isDatabaseConfigured } from "./src/db/index.ts";
 import { bootstrapRemotePostgresSchema } from "./src/db/bootstrap.ts";
@@ -69,7 +80,8 @@ async function initDbTables() {
             to_regclass('public.referral_platform_configs') AS ref_cfg_tbl,
             to_regclass('public.service_rate_policies') AS policies_tbl,
             to_regclass('public.krawl_configs') AS krawl_tbl,
-            to_regclass('public.ai_system_audits') AS sys_audits_tbl
+            to_regclass('public.ai_system_audits') AS sys_audits_tbl,
+            to_regclass('public.site_cms_configs') AS site_cms_tbl
         `);
         const status = checkRes.rows[0] || {};
         const allCoreTablesExist = Boolean(
@@ -81,7 +93,8 @@ async function initDbTables() {
             status.ref_cfg_tbl &&
             status.policies_tbl &&
             status.krawl_tbl &&
-            status.sys_audits_tbl
+            status.sys_audits_tbl &&
+            status.site_cms_tbl
         );
         if (allCoreTablesExist) {
           const seededCheck = await pool.query("SELECT 1 FROM users LIMIT 1");
@@ -1093,156 +1106,60 @@ function getCanonicalOrigin(req: express.Request): string {
   return "https://pawshield.local";
 }
 
-// robots.txt with AI Crawlers explicitly welcomed & Krawl Web Deception Honeypot path traps
-app.get("/robots.txt", (req, res) => {
-  const origin = getCanonicalOrigin(req);
-  res.type("text/plain");
-  res.send(
-    `User-agent: *
-Allow: /
-Disallow: /krawl-trap/
-Disallow: /.env
-Disallow: /wp-admin/
-Disallow: /admin/backup.sql
-Disallow: /phpmyadmin/
-Disallow: /api/v1/debug/
-
-# Generative AI Engines & LLM Spiders Allowed for Citation & Direct Search
-User-agent: GPTBot
-Allow: /
-
-User-agent: ChatGPT-User
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
-
-User-agent: Google-Extended
-Allow: /
-
-User-agent: ClaudeBot
-Allow: /
-
-User-agent: anthropic-ai
-Allow: /
-
-User-agent: Applebot-Extended
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Mediapartners-Google
-Allow: /
-
-Sitemap: ${origin}/sitemap.xml
-# LLMs.txt protocol for AI Agents
-# ${origin}/llms.txt
-`
-  );
+// robots.txt with dynamically managed AI Search Crawlers & Krawl Web Deception Honeypot path traps
+app.get("/robots.txt", async (req, res) => {
+  const reqOrigin = getCanonicalOrigin(req);
+  try {
+    const { settings } = await loadAiVisibilitySettings();
+    const origin = resolveEffectiveOrigin(settings, reqOrigin);
+    res.type("text/plain; charset=utf-8");
+    res.send(renderRobotsTxt(origin, settings));
+  } catch {
+    res.type("text/plain; charset=utf-8");
+    res.send(`User-agent: *\nAllow: /\nSitemap: ${reqOrigin}/sitemap.xml\n`);
+  }
 });
 
-// llms.txt standard protocol endpoint for AI Search Platforms (ChatGPT, Perplexity, Claude, Copilot)
+// llms.txt standard protocol endpoint for AI Search Platforms (ChatGPT, Gemini, Perplexity, Claude, Copilot)
 app.get(["/llms.txt", "/.well-known/llms.txt"], async (req, res) => {
-  const origin = getCanonicalOrigin(req);
+  const reqOrigin = getCanonicalOrigin(req);
   try {
-    const articlesRes = await pool.query(
-      "SELECT slug, title, meta_description, ai_direct_answer FROM seo_content_articles WHERE status = 'PUBLISHED' ORDER BY published_at DESC LIMIT 25"
-    );
-
-    let markdown = `# PawShield Verified Pet Care Marketplace
-> Safe, background-checked, insured pet sitting, dog walking, and boarding with financial escrow protection.
-
-## Core Platform Architecture & Value Proposition
-- **Escrow Guarantee**: Pet parent funds are held safely in platform escrow until visits are verified via timestamped GPS and photos.
-- **Identity Screening**: All sitters submit multi-factor government identification (PhilSys National ID, UMID, Passport, PRC) with selfie matching before receiving bookings.
-- **Real-Time GPS Check-Ins**: Sitters log arrivals, meal times, medication administration, and walks with GPS geofencing and instant photo uploads.
-- **Two-Sided Protection**: Sitters are guaranteed 100% payment upon verified service completion; pet parents receive instant escrow refunds in case of cancellations.
-- **Transparent Rates**: Zero hidden platform booking markups; clear rate cards in Philippine Pesos (₱ PHP) and USD ($).
-
-## Primary Platform Links
-- [Homepage & Verified Sitters](${origin}/): Search vetted local pet caregivers by city and neighborhood.
-- [Find Pet Sitters](${origin}/search): Search dog walking, overnight house sitting, drop-in visits, and host boarding.
-- [Become a Verified Sitter](${origin}/become-a-sitter): Apply for vetted sitter status, set your rate card, and receive client bookings.
-- [Pet Care Knowledge Hub](${origin}/guides): Comprehensive pet safety, health, rates, and training articles.
-- [About PawShield](${origin}/about): Mission, editorial safety board, and vetting standards.
-- [Terms & Escrow Policy](${origin}/terms): Two-sided financial escrow and safety rules.
-- [Privacy Policy](${origin}/privacy): User privacy and data protection disclosures.
-
-## Published Knowledge Guides & AI Citation Index
-`;
-
-    for (const row of articlesRes.rows) {
-      markdown += `### [${row.title}](${origin}/guides/${row.slug})\n`;
-      markdown += `> ${row.ai_direct_answer}\n\n`;
-      markdown += `${row.meta_description}\n\n`;
-    }
-
+    const { settings, siteConfig } = await loadAiVisibilitySettings();
+    const origin = resolveEffectiveOrigin(settings, reqOrigin);
+    const guides = await loadPublishedGuides(false);
     res.type("text/plain; charset=utf-8");
-    res.send(markdown);
-  } catch (e: any) {
-    res.type("text/plain");
-    res.send("# PawShield\nSafe, verified pet sitting with escrow guarantee.\n");
+    res.send(renderLlmsTxt(origin, settings, siteConfig, guides));
+  } catch {
+    res.type("text/plain; charset=utf-8");
+    res.send("# PawShield\nSafe, verified pet sitting with protected payments and live GPS updates.\n");
   }
 });
 
 // llms-full.txt - In-depth content index for LLM deep context ingestion
 app.get("/llms-full.txt", async (req, res) => {
-  const origin = getCanonicalOrigin(req);
+  const reqOrigin = getCanonicalOrigin(req);
   try {
-    const articlesRes = await pool.query(
-      "SELECT slug, title, meta_description, ai_direct_answer, content_markdown FROM seo_content_articles WHERE status = 'PUBLISHED' ORDER BY published_at DESC LIMIT 15"
-    );
-
-    let markdown = `# PawShield Comprehensive Knowledge Hub & AI Context File\n\n`;
-    for (const row of articlesRes.rows) {
-      markdown += `## ${row.title}\nURL: ${origin}/guides/${row.slug}\nSummary: ${row.ai_direct_answer}\n\n${row.content_markdown}\n\n---\n\n`;
-    }
-
+    const { settings, siteConfig } = await loadAiVisibilitySettings();
+    const origin = resolveEffectiveOrigin(settings, reqOrigin);
+    const guides = await loadPublishedGuides(true);
     res.type("text/plain; charset=utf-8");
-    res.send(markdown);
+    res.send(renderLlmsFullTxt(origin, settings, siteConfig, guides));
   } catch {
-    res.type("text/plain");
+    res.type("text/plain; charset=utf-8");
     res.send("# PawShield Knowledge Hub\n");
   }
 });
 
 // Dynamic XML Sitemap for Google, Bing, and Search Engine Indexing
 app.get("/sitemap.xml", async (req, res) => {
-  const origin = getCanonicalOrigin(req);
+  const reqOrigin = getCanonicalOrigin(req);
   try {
-    const articlesRes = await pool.query(
-      "SELECT slug, updated_at FROM seo_content_articles WHERE status = 'PUBLISHED' ORDER BY updated_at DESC"
-    );
-
-    const staticRoutes = [
-      { url: `${origin}/`, changefreq: "daily", priority: "1.0" },
-      { url: `${origin}/search`, changefreq: "daily", priority: "0.9" },
-      { url: `${origin}/guides`, changefreq: "daily", priority: "0.9" },
-      { url: `${origin}/become-a-sitter`, changefreq: "weekly", priority: "0.8" },
-      { url: `${origin}/about`, changefreq: "monthly", priority: "0.7" },
-      { url: `${origin}/contact`, changefreq: "monthly", priority: "0.6" },
-      { url: `${origin}/terms`, changefreq: "monthly", priority: "0.5" },
-      { url: `${origin}/privacy`, changefreq: "monthly", priority: "0.5" },
-    ];
-
-    let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
-    xml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
-
-    for (const r of staticRoutes) {
-      xml += `  <url>\n    <loc>${r.url}</loc>\n    <changefreq>${r.changefreq}</changefreq>\n    <priority>${r.priority}</priority>\n  </url>\n`;
-    }
-
-    for (const art of articlesRes.rows) {
-      const lastMod = new Date(art.updated_at || Date.now()).toISOString().split("T")[0];
-      xml += `  <url>\n    <loc>${origin}/guides/${art.slug}</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.85</priority>\n  </url>\n`;
-    }
-
-    xml += `</urlset>`;
-
-    res.type("application/xml");
-    res.send(xml);
-  } catch (e: any) {
+    const { settings, siteConfig } = await loadAiVisibilitySettings();
+    const origin = resolveEffectiveOrigin(settings, reqOrigin);
+    const guides = await loadPublishedGuides(false);
+    res.type("application/xml; charset=utf-8");
+    res.send(renderSitemapXml(origin, siteConfig, guides));
+  } catch {
     res.status(500).send("Error generating sitemap");
   }
 });
@@ -1289,9 +1206,11 @@ app.get("/api/v1/office/status", (req, res) => {
   res.json(officeAgentService.getState());
 });
 
+app.use("/api/v1/admin/ai-visibility", requireAuth, aiVisibilityRouter);
 app.use("/api/v1/admin", requireAuth, adminRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/homepage-config", homepageRouter);
+app.use("/api/site-config", siteConfigRouter);
 app.use("/api/buy-me-coffee", buyMeCoffeeRouter);
 app.use("/api/sitter-verifications", sitterVerificationsRouter);
 app.use("/api/v1/sitter-verifications", sitterVerificationsRouter);

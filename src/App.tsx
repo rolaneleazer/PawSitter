@@ -5,7 +5,9 @@ import { AdSenseProvider } from "./lib/AdSenseContext";
 import { NotificationProvider } from "./lib/NotificationContext";
 import { CurrencyProvider } from "./lib/CurrencyContext";
 import { HomePageProvider } from "./lib/HomePageContext";
+import { SiteConfigProvider } from "./lib/SiteConfigContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
+import { SeoHeadManager } from "./components/SeoHeadManager";
 
 import { Layout } from "./components/Layout";
 import { AdminLayout } from "./components/AdminLayout";
@@ -46,7 +48,7 @@ import { BecomeSitterPage } from "./pages/BecomeSitterPage";
 import { AIBugInspectorPage } from "./pages/AIBugInspectorPage";
 import { AIAgentStudioPage } from "./pages/AIAgentStudioPage";
 import { AdminAIAgentFleetPage } from "./pages/AdminAIAgentFleetPage";
-import { AdminHomepageAgentPage } from "./pages/AdminHomepageAgentPage";
+import { AdminPagesStudioPage } from "./pages/AdminPagesStudioPage";
 import { QATestingPage } from "./pages/QATestingPage";
 import { PrivacyPolicyPage } from "./pages/PrivacyPolicyPage";
 import { TermsOfServicePage } from "./pages/TermsOfServicePage";
@@ -56,6 +58,7 @@ import { GuidesKnowledgeHubPage } from "./pages/GuidesKnowledgeHubPage";
 import { GuideDetailPage } from "./pages/GuideDetailPage";
 import { AdminSitterRatesPage } from "./pages/AdminSitterRatesPage";
 import { AdminSearchConsolePage } from "./pages/AdminSearchConsolePage";
+import { AdminAiVisibilityPage } from "./pages/AdminAiVisibilityPage";
 import { ReviewsFeedbackCenterPage } from "./pages/ReviewsFeedbackCenterPage";
 import { AdminSystemMetricsPage } from "./pages/AdminSystemMetricsPage";
 import { AdminOwaspSecurityPage } from "./pages/AdminOwaspSecurityPage";
@@ -66,10 +69,12 @@ export default function App() {
       <AdSenseProvider>
         <CurrencyProvider>
           <HomePageProvider>
-            <NotificationProvider>
-              <ToastProvider>
-                <BrowserRouter>
-                  <Routes>
+            <SiteConfigProvider>
+              <NotificationProvider>
+                <ToastProvider>
+                  <BrowserRouter>
+                    <SeoHeadManager />
+                    <Routes>
                     <Route path="/" element={<Layout />}>
                       <Route index element={<LandingPage />} />
                       <Route path="search" element={<SearchPage />} />
@@ -225,10 +230,12 @@ export default function App() {
                         <Route path="referrals" element={<AdminReferralsPage />} />
                         <Route path="google-analytics" element={<AdminGoogleAnalyticsPage />} />
                         <Route path="search-console" element={<AdminSearchConsolePage />} />
+                        <Route path="ai-visibility" element={<AdminAiVisibilityPage />} />
                         <Route path="platform-fees" element={<AdminPlatformFeesPage />} />
                         <Route path="adsense" element={<AdminAdSensePage />} />
-                        <Route path="homepage-agent" element={<AdminHomepageAgentPage />} />
-                        <Route path="ai-homepage" element={<AdminHomepageAgentPage />} />
+                        <Route path="pages-studio" element={<AdminPagesStudioPage />} />
+                        <Route path="homepage-agent" element={<Navigate to="/admin/pages-studio" replace />} />
+                        <Route path="ai-homepage" element={<Navigate to="/admin/pages-studio" replace />} />
                         <Route path="ai-fleet" element={<AdminAIAgentFleetPage />} />
                         <Route path="ai-agents" element={<AdminAIAgentFleetPage />} />
                         <Route path="ai-adsense" element={<AdminAIAgentFleetPage />} />
@@ -259,6 +266,7 @@ export default function App() {
                 </BrowserRouter>
               </ToastProvider>
             </NotificationProvider>
+            </SiteConfigProvider>
           </HomePageProvider>
         </CurrencyProvider>
       </AdSenseProvider>
