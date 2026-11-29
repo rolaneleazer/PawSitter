@@ -815,32 +815,45 @@ export async function fetchPureGa4Dashboard(
     };
   }
 
-  // Core overview query first to validate property access before running parallel reports
+  // Core overview queries first to validate property access before running parallel reports.
+  // GA4 Data API enforces a strict maximum of 10 metrics per runReport request, so we split
+  // our 12 overview KPIs cleanly into 10 core engagement metrics + 2 event metrics in parallel.
   let overviewTotalsRes: Ga4ApiReportResponse;
+  let overviewEventsRes: Ga4ApiReportResponse;
   try {
-    overviewTotalsRes = await runGa4Endpoint(
-      "runReport",
-      propertyId,
-      accessToken,
-      {
-        dateRanges,
-        metrics: [
-          { name: "activeUsers" },
-          { name: "newUsers" },
-          { name: "totalUsers" },
-          { name: "sessions" },
-          { name: "engagedSessions" },
-          { name: "engagementRate" },
-          { name: "bounceRate" },
-          { name: "screenPageViews" },
-          { name: "averageSessionDuration" },
-          { name: "userEngagementDuration" },
-          { name: "eventCount" },
-          { name: "keyEvents" },
-        ],
-      },
-      actorLabel
-    );
+    [overviewTotalsRes, overviewEventsRes] = await Promise.all([
+      runGa4Endpoint(
+        "runReport",
+        propertyId,
+        accessToken,
+        {
+          dateRanges,
+          metrics: [
+            { name: "activeUsers" },
+            { name: "newUsers" },
+            { name: "totalUsers" },
+            { name: "sessions" },
+            { name: "engagedSessions" },
+            { name: "engagementRate" },
+            { name: "bounceRate" },
+            { name: "screenPageViews" },
+            { name: "averageSessionDuration" },
+            { name: "userEngagementDuration" },
+          ],
+        },
+        actorLabel
+      ),
+      runGa4Endpoint(
+        "runReport",
+        propertyId,
+        accessToken,
+        {
+          dateRanges,
+          metrics: [{ name: "eventCount" }, { name: "keyEvents" }],
+        },
+        actorLabel
+      ),
+    ]);
   } catch (err: any) {
     const isExpired = Boolean(err?.tokenExpired || err?.statusCode === 401);
     return {
@@ -1214,6 +1227,7 @@ export async function fetchPureGa4Dashboard(
 
   // 1. Overview Metrics
   const ovRow = overviewTotalsRes.rows?.[0] || {};
+  const ovEvRow = overviewEventsRes.rows?.[0] || {};
   const activeUsers = metNum(ovRow, 0);
   const newUsers = metNum(ovRow, 1);
   const totalUsers = metNum(ovRow, 2);
@@ -1224,8 +1238,8 @@ export async function fetchPureGa4Dashboard(
   const screenPageViews = metNum(ovRow, 7);
   const avgSessionDurationSec = Math.round(metNum(ovRow, 8));
   const totalEngagementDurationSec = metNum(ovRow, 9);
-  const eventCount = metNum(ovRow, 10);
-  const keyEvents = metNum(ovRow, 11);
+  const eventCount = metNum(ovEvRow, 0);
+  const keyEvents = metNum(ovEvRow, 1);
 
   const overviewMetrics: Ga4OverviewMetrics = {
     activeUsers,
