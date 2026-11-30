@@ -224,21 +224,215 @@ adminRouter.get("/reports/risk", requireRole(["ADMIN"]), async (req: AuthRequest
   }
 });
 
+function sanitizeAdminUserRow<T extends Record<string, any>>(row: T): Omit<T, "passwordHash" | "password_hash"> {
+  if (!row || typeof row !== "object") return row;
+  const copy: Record<string, any> = { ...row };
+  delete copy.passwordHash;
+  delete copy.password_hash;
+  return copy as Omit<T, "passwordHash" | "password_hash">;
+}
+
+function validateProfilePictureInput(raw: unknown): { valid: boolean; value: string | null; error?: string } {
+  if (raw === undefined || raw === null) {
+    return { valid: true, value: null };
+  }
+  if (typeof raw !== "string") {
+    return { valid: false, value: null, error: "Profile picture must be a URL or image upload." };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: true, value: null };
+  }
+  // Allow safe raster data URIs (JPEG, PNG, WebP, GIF) up to ~1.5 MB base64
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    if (trimmed.length > 2_000_000) {
+      return { valid: false, value: null, error: "Uploaded photo is too large. Please keep it under 1.5 MB." };
+    }
+    return { valid: true, value: trimmed };
+  }
+  // Allow safe local asset path or HTTPS/HTTP image URL
+  if (trimmed.startsWith("/assets/") || trimmed.startsWith("/src/assets/images/")) {
+    if (trimmed.includes("..") || /[\s"'<>]/.test(trimmed)) {
+      return { valid: false, value: null, error: "Invalid image path." };
+    }
+    return { valid: true, value: trimmed };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return { valid: false, value: null, error: "Profile picture URL must use https:// or http://." };
+    }
+    if (trimmed.length > 2048) {
+      return { valid: false, value: null, error: "Profile picture URL is too long." };
+    }
+    return { valid: true, value: trimmed };
+  } catch {
+    return { valid: false, value: null, error: "Please provide a valid image URL (https://...) or upload a JPEG/PNG/WebP image." };
+  }
+}
+
 // GET /api/v1/admin/users
 adminRouter.get("/users", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
     const allUsers = await db.select().from(users).orderBy(desc(users.createdAt));
-    res.json(allUsers);
+    res.json(allUsers.map((u) => sanitizeAdminUserRow(u)));
   } catch (error: any) {
     console.error("Fetch users error:", error);
     res.status(500).json({ error: "Failed to fetch users", cause: error.message });
   }
 });
 
+// GET /api/v1/admin/users/:id/detail - Rich account inspection for slide-over drawer
+adminRouter.get("/users/:id/detail", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: "Invalid user ID" });
+    }
+
+    const userRows = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (userRows.length === 0) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const sanitizedUser = sanitizeAdminUserRow(userRows[0]);
+
+    // Fetch relational account details in parallel with safe parameterized SQL
+    const [sitterRes, kycRes, petsRes, bookingsRes] = await Promise.all([
+      pool
+        .query(
+          `SELECT id, bio, experience_details, service_radius_miles, rating, sitter_tier,
+                  rate_approval_status, max_pets_per_booking, created_at
+           FROM sitter_profiles
+           WHERE user_id = $1
+           LIMIT 1`,
+          [userId]
+        )
+        .catch(() => ({ rows: [] })),
+      pool
+        .query(
+          `SELECT id, legal_first_name, legal_middle_name, legal_last_name, mobile_number,
+                  city, province, id_type, id_number, id_front_url, id_back_url, selfie_with_id_url,
+                  bank_name, bank_account_name, bank_account_number, status, admin_notes, reviewed_at, created_at
+           FROM sitter_verifications
+           WHERE user_id = $1
+           ORDER BY id DESC
+           LIMIT 1`,
+          [userId]
+        )
+        .catch(() => ({ rows: [] })),
+      pool
+        .query(
+          `SELECT id, name, type, breed, age, weight, photo_url, food_type, other_notes, created_at
+           FROM pets
+           WHERE owner_id = $1
+           ORDER BY id DESC
+           LIMIT 30`,
+          [userId]
+        )
+        .catch(() => ({ rows: [] })),
+      pool
+        .query(
+          `SELECT b.id, b.owner_id, b.sitter_id, b.status, b.start_time, b.end_time,
+                  b.total_amount, b.house_location_address, b.created_at,
+                  owner_u.name AS owner_name, owner_u.email AS owner_email,
+                  sitter_u.name AS sitter_name, sitter_u.email AS sitter_email
+           FROM bookings b
+           LEFT JOIN users owner_u ON owner_u.id = b.owner_id
+           LEFT JOIN users sitter_u ON sitter_u.id = b.sitter_id
+           WHERE b.owner_id = $1 OR b.sitter_id = $1
+           ORDER BY b.created_at DESC
+           LIMIT 25`,
+          [userId]
+        )
+        .catch(() => ({ rows: [] })),
+    ]);
+
+    const sitterRow = sitterRes.rows[0] || null;
+    const kycRow = kycRes.rows[0] || null;
+    const petRows = petsRes.rows || [];
+    const bookingRows = bookingsRes.rows || [];
+
+    res.json({
+      user: sanitizedUser,
+      sitterProfile: sitterRow
+        ? {
+            id: sitterRow.id,
+            bio: sitterRow.bio || "",
+            experienceDetails: sitterRow.experience_details || "",
+            serviceRadiusMiles: Number(sitterRow.service_radius_miles || 0),
+            rating: sitterRow.rating ? Number(sitterRow.rating) : null,
+            sitterTier: sitterRow.sitter_tier || "NOVICE",
+            rateApprovalStatus: sitterRow.rate_approval_status || "APPROVED",
+            maxPetsPerBooking: Number(sitterRow.max_pets_per_booking || 2),
+            createdAt: sitterRow.created_at,
+          }
+        : null,
+      kycSubmission: kycRow
+        ? {
+            id: kycRow.id,
+            legalName: [kycRow.legal_first_name, kycRow.legal_middle_name, kycRow.legal_last_name]
+              .filter(Boolean)
+              .join(" "),
+            mobileNumber: kycRow.mobile_number || "",
+            city: kycRow.city || "",
+            province: kycRow.province || "",
+            idType: kycRow.id_type || "",
+            idNumber: kycRow.id_number || "",
+            idFrontUrl: kycRow.id_front_url || "",
+            idBackUrl: kycRow.id_back_url || "",
+            selfieWithIdUrl: kycRow.selfie_with_id_url || "",
+            bankName: kycRow.bank_name || "",
+            bankAccountName: kycRow.bank_account_name || "",
+            bankAccountNumber: kycRow.bank_account_number || "",
+            status: kycRow.status || "PENDING",
+            adminNotes: kycRow.admin_notes || "",
+            reviewedAt: kycRow.reviewed_at || null,
+            createdAt: kycRow.created_at || null,
+          }
+        : null,
+      pets: petRows.map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        type: p.type,
+        breed: p.breed || "",
+        age: p.age ?? null,
+        weight: p.weight ? Number(p.weight) : null,
+        photoUrl: p.photo_url || "",
+        foodType: p.food_type || "",
+        otherNotes: p.other_notes || "",
+        createdAt: p.created_at,
+      })),
+      bookings: bookingRows.map((b: any) => ({
+        id: b.id,
+        roleInBooking: Number(b.sitter_id) === userId ? "SITTER" : "OWNER",
+        status: b.status,
+        startTime: b.start_time,
+        endTime: b.end_time,
+        totalAmountCents: Number(b.total_amount || 0),
+        counterpartName:
+          Number(b.sitter_id) === userId
+            ? b.owner_name || b.owner_email || "Pet Owner"
+            : b.sitter_name || b.sitter_email || "Pet Sitter",
+        locationAddress: b.house_location_address || "",
+        createdAt: b.created_at,
+      })),
+      stats: {
+        petsCount: petRows.length,
+        bookingsCount: bookingRows.length,
+        completedBookingsCount: bookingRows.filter((b: any) => b.status === "COMPLETED").length,
+      },
+    });
+  } catch (error: any) {
+    console.error("Fetch user detail error:", error);
+    res.status(500).json({ error: "Failed to load user details", cause: error.message });
+  }
+});
+
 // POST /api/v1/admin/users/manual
 adminRouter.post("/users/manual", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
-    const { name, email, password, role, customRoleId, phone } = req.body;
+    const { name, firstName, middleName, lastName, email, password, role, phone, countryCode, profilePicture } = req.body;
     
     if (!email || !email.includes("@")) {
       return res.status(400).json({ error: "Valid email address is required" });
@@ -256,8 +450,18 @@ adminRouter.post("/users/manual", requireRole(["ADMIN"]), async (req: AuthReques
       return res.status(400).json({ error: "Password must be at least 8 characters." });
     }
 
+    const picCheck = validateProfilePictureInput(profilePicture);
+    if (!picCheck.valid) {
+      return res.status(400).json({ error: picCheck.error });
+    }
+
+    const safeRole = ["PET_OWNER", "PET_SITTER", "ADMIN"].includes(role) ? role : "PET_OWNER";
     const effectivePassword = password.trim();
     const passwordHash = hashPassword(effectivePassword);
+    const derivedFullName =
+      name?.trim() ||
+      [firstName?.trim(), middleName?.trim(), lastName?.trim()].filter(Boolean).join(" ") ||
+      null;
 
     // Attempt Firebase Admin creation if available, or generate a safe unique uid
     let uid = `manual_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
@@ -265,7 +469,7 @@ adminRouter.post("/users/manual", requireRole(["ADMIN"]), async (req: AuthReques
       const userRecord = await adminAuth.createUser({
         email: cleanEmail,
         password: effectivePassword,
-        displayName: name || undefined,
+        displayName: derivedFullName || undefined,
       });
       if (userRecord?.uid) {
         uid = userRecord.uid;
@@ -274,20 +478,24 @@ adminRouter.post("/users/manual", requireRole(["ADMIN"]), async (req: AuthReques
       console.warn("Firebase admin user creation skipped or unavailable:", fbErr.message);
     }
     
-    // Create in Postgres with passwordHash and phone
+    // Create in Postgres with passwordHash, phone, and optional profile picture
     const result = await db.insert(users).values({
       uid,
       email: cleanEmail,
-      name: name?.trim() || null,
-      role: role || "PET_OWNER",
-      customRoleId: customRoleId ? parseInt(String(customRoleId), 10) : null,
+      name: derivedFullName,
+      firstName: firstName?.trim() || null,
+      middleName: middleName?.trim() || null,
+      lastName: lastName?.trim() || null,
+      role: safeRole,
       passwordHash,
       phone: phone?.trim() || null,
-      isVerified: role === "PET_SITTER" ? false : true,
+      countryCode: countryCode?.trim() || "+63",
+      profilePicture: picCheck.value,
+      isVerified: safeRole === "PET_SITTER" ? false : true,
     }).returning();
     
     // Automatically create a sitter profile if the role is PET_SITTER
-    if (role === "PET_SITTER") {
+    if (safeRole === "PET_SITTER") {
       await db.insert(sitterProfiles).values({
         userId: result[0].id,
         bio: "Manual admin provisioned profile.",
@@ -297,7 +505,7 @@ adminRouter.post("/users/manual", requireRole(["ADMIN"]), async (req: AuthReques
       }).onConflictDoNothing();
     }
     
-    res.json(result[0]);
+    res.json(sanitizeAdminUserRow(result[0]));
   } catch (error: any) {
     console.error("Manual user creation error:", error);
     res.status(500).json({ error: "Failed to create manual user", cause: error.message });
@@ -356,7 +564,7 @@ adminRouter.patch("/users/:id/suspend", requireRole(["ADMIN"]), async (req: Auth
       console.warn("Suspension notification warning:", notifErr);
     }
 
-    res.json(updatedUser[0]);
+    res.json(sanitizeAdminUserRow(updatedUser[0]));
   } catch (error: any) {
     console.error("Suspend user error:", error);
     res.status(500).json({ error: "Failed to suspend user", cause: error.message });
@@ -399,7 +607,7 @@ adminRouter.patch("/users/:id/unsuspend", requireRole(["ADMIN"]), async (req: Au
       console.warn("Unsuspend notification warning:", notifErr);
     }
 
-    res.json(updatedUser[0]);
+    res.json(sanitizeAdminUserRow(updatedUser[0]));
   } catch (error: any) {
     console.error("Unsuspend user error:", error);
     res.status(500).json({ error: "Failed to lift suspension", cause: error.message });
@@ -459,7 +667,7 @@ adminRouter.patch("/users/:id/password", requireRole(["ADMIN"]), async (req: Aut
     res.json({
       success: true,
       message: `Password successfully updated for ${updatedUser[0].email}.`,
-      user: updatedUser[0]
+      user: sanitizeAdminUserRow(updatedUser[0])
     });
   } catch (error: any) {
     console.error("Admin password reset error:", error);
@@ -527,24 +735,32 @@ adminRouter.patch("/users/:id/role", requireRole(["ADMIN"]), async (req: AuthReq
       console.warn("User update notification warning:", userNotifErr);
     }
     
-    res.json(updatedUser[0]);
+    res.json(sanitizeAdminUserRow(updatedUser[0]));
   } catch (error: any) {
     console.error("Update user role error:", error);
     res.status(500).json({ error: "Failed to update user role", cause: error.message });
   }
 });
 
-// PATCH /api/v1/admin/users/:id - Comprehensive Manual Edit of all User Information
+// PATCH /api/v1/admin/users/:id - Comprehensive Manual Edit of all User Information & Photo
 adminRouter.patch("/users/:id", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
     const userId = parseInt(id, 10);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: "Invalid user ID" });
+    }
+
     const {
       name,
+      firstName,
+      middleName,
+      lastName,
       email,
       phone,
+      countryCode,
+      profilePicture,
       role,
-      customRoleId,
       isVerified,
       isSuspended,
       suspensionReason,
@@ -557,25 +773,68 @@ adminRouter.patch("/users/:id", requireRole(["ADMIN"]), async (req: AuthRequest,
     }
 
     const updates: any = {};
-    if (name !== undefined) updates.name = name ? name.trim() : null;
-    if (email !== undefined && email.trim()) updates.email = email.trim().toLowerCase();
-    if (phone !== undefined) updates.phone = phone ? phone.trim() : null;
+    if (name !== undefined) updates.name = name ? String(name).trim().slice(0, 120) : null;
+    if (firstName !== undefined) updates.firstName = firstName ? String(firstName).trim().slice(0, 80) : null;
+    if (middleName !== undefined) updates.middleName = middleName ? String(middleName).trim().slice(0, 80) : null;
+    if (lastName !== undefined) updates.lastName = lastName ? String(lastName).trim().slice(0, 80) : null;
+
+    if (email !== undefined && String(email).trim()) {
+      const nextEmail = String(email).trim().toLowerCase();
+      if (!nextEmail.includes("@")) {
+        return res.status(400).json({ error: "Please enter a valid email address." });
+      }
+      if (nextEmail !== userRecord[0].email.toLowerCase()) {
+        const conflict = await db.select({ id: users.id }).from(users).where(eq(users.email, nextEmail)).limit(1);
+        if (conflict.length > 0 && conflict[0].id !== userId) {
+          return res.status(400).json({ error: `Email ${nextEmail} is already in use by another account.` });
+        }
+      }
+      updates.email = nextEmail;
+    }
+
+    if (phone !== undefined) updates.phone = phone ? String(phone).trim().slice(0, 32) : null;
+    if (countryCode !== undefined) {
+      const cc = String(countryCode || "").trim().slice(0, 8);
+      updates.countryCode = cc || "+63";
+    }
+
+    if (profilePicture !== undefined) {
+      const picCheck = validateProfilePictureInput(profilePicture);
+      if (!picCheck.valid) {
+        return res.status(400).json({ error: picCheck.error });
+      }
+      updates.profilePicture = picCheck.value;
+    }
+
     if (role && ["PET_OWNER", "PET_SITTER", "ADMIN"].includes(role)) updates.role = role;
-    if (customRoleId !== undefined) updates.customRoleId = customRoleId ? parseInt(customRoleId, 10) : null;
     if (isVerified !== undefined) updates.isVerified = Boolean(isVerified);
     if (isSuspended !== undefined) {
       const suspendedBool = Boolean(isSuspended);
       updates.isSuspended = suspendedBool;
       if (suspendedBool) {
-        updates.suspensionReason = suspensionReason || "Administrative policy compliance hold";
+        updates.suspensionReason =
+          (typeof suspensionReason === "string" && suspensionReason.trim()) ||
+          "Administrative policy compliance hold";
         updates.suspendedAt = new Date();
       } else {
         updates.suspensionReason = null;
         updates.suspendedAt = null;
       }
     }
-    if (newPassword && newPassword.trim().length >= 3) {
-      updates.passwordHash = hashPassword(newPassword.trim());
+    if (newPassword !== undefined && String(newPassword).trim().length > 0) {
+      const cleanPwd = String(newPassword).trim();
+      if (cleanPwd.length < 8) {
+        return res.status(400).json({ error: "New password must be at least 8 characters." });
+      }
+      updates.passwordHash = hashPassword(cleanPwd);
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.json({
+        success: true,
+        message: "No changes to apply.",
+        user: sanitizeAdminUserRow(userRecord[0]),
+      });
     }
 
     const updatedUser = await db.update(users)
@@ -594,15 +853,21 @@ adminRouter.patch("/users/:id", requireRole(["ADMIN"]), async (req: AuthRequest,
       }).onConflictDoNothing();
     }
 
-    // Write audit log
+    // Write audit log (redacting password hashes and bulky base64 payloads)
     try {
       await db.insert(auditLogs).values({
         actorUid: req.user?.uid || "admin",
         tableName: "users",
         recordId: userId,
         action: "MANUAL_ADMIN_EDIT_USER",
-        oldData: { ...userRecord[0], passwordHash: "[REDACTED]" },
-        newData: { ...updatedUser[0], passwordHash: "[REDACTED]" },
+        oldData: {
+          ...sanitizeAdminUserRow(userRecord[0]),
+          profilePicture: userRecord[0].profilePicture?.startsWith("data:") ? "[DATA_URI]" : userRecord[0].profilePicture,
+        },
+        newData: {
+          ...sanitizeAdminUserRow(updatedUser[0]),
+          profilePicture: updatedUser[0].profilePicture?.startsWith("data:") ? "[DATA_URI]" : updatedUser[0].profilePicture,
+        },
       });
     } catch (auditErr) {
       console.warn("Audit log notice:", auditErr);
@@ -611,7 +876,7 @@ adminRouter.patch("/users/:id", requireRole(["ADMIN"]), async (req: AuthRequest,
     res.json({
       success: true,
       message: "User information successfully updated.",
-      user: updatedUser[0],
+      user: sanitizeAdminUserRow(updatedUser[0]),
     });
   } catch (error: any) {
     console.error("Admin manual user update error:", error);

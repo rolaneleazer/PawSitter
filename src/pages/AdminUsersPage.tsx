@@ -1,292 +1,597 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../components/ToastContext";
 import { generateStrongPassword } from "../lib/runtimeEnv";
 import {
-  Users,
-  Search,
-  ShieldAlert,
-  Shield,
-  User,
-  Plus,
-  Key,
-  Ban,
-  CheckCircle,
   AlertCircle,
-  Phone,
-  Lock,
-  RefreshCw,
-  Edit,
-  FileCheck,
+  AlertTriangle,
+  BadgeCheck,
+  Ban,
+  Calendar,
+  Camera,
   Check,
-  X,
+  CheckCircle2,
   CreditCard,
+  ExternalLink,
+  FileCheck,
+  Key,
+  Link2,
+  Loader2,
+  Lock,
+  Mail,
+  MapPin,
+  PawPrint,
+  Phone,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Shield,
+  SlidersHorizontal,
+  Star,
   Trash2,
-  AlertTriangle
+  Upload,
+  User as UserIcon,
+  Users,
+  X,
 } from "lucide-react";
 
+type UserRole = "PET_OWNER" | "PET_SITTER" | "ADMIN";
+type RoleFilter = "ALL" | "PET_OWNER" | "PET_SITTER" | "ADMIN" | "SUSPENDED";
+type DrawerTab = "PROFILE" | "VERIFICATION" | "ACTIVITY";
+
+interface AdminUserRow {
+  id: number;
+  uid: string;
+  name: string | null;
+  firstName: string | null;
+  middleName: string | null;
+  lastName: string | null;
+  email: string;
+  role: UserRole;
+  isVerified: boolean;
+  isSuspended: boolean;
+  suspensionReason: string | null;
+  suspendedAt: string | null;
+  phone: string | null;
+  countryCode: string | null;
+  profilePicture: string | null;
+  createdAt: string;
+}
+
+interface UserDetailPayload {
+  user: AdminUserRow;
+  sitterProfile: {
+    id: number;
+    bio: string;
+    experienceDetails: string;
+    serviceRadiusMiles: number;
+    rating: number | null;
+    sitterTier: string;
+    rateApprovalStatus: string;
+    maxPetsPerBooking: number;
+    createdAt: string;
+  } | null;
+  kycSubmission: {
+    id: number;
+    legalName: string;
+    mobileNumber: string;
+    city: string;
+    province: string;
+    idType: string;
+    idNumber: string;
+    idFrontUrl: string;
+    idBackUrl: string;
+    selfieWithIdUrl: string;
+    bankName: string;
+    bankAccountName: string;
+    bankAccountNumber: string;
+    status: string;
+    adminNotes: string;
+    reviewedAt: string | null;
+    createdAt: string | null;
+  } | null;
+  pets: Array<{
+    id: number;
+    name: string;
+    type: string;
+    breed: string;
+    age: number | null;
+    weight: number | null;
+    photoUrl: string;
+    foodType: string;
+    otherNotes: string;
+    createdAt: string;
+  }>;
+  bookings: Array<{
+    id: number;
+    roleInBooking: "OWNER" | "SITTER";
+    status: string;
+    startTime: string;
+    endTime: string;
+    totalAmountCents: number;
+    counterpartName: string;
+    locationAddress: string;
+    createdAt: string;
+  }>;
+  stats: {
+    petsCount: number;
+    bookingsCount: number;
+    completedBookingsCount: number;
+  };
+}
+
+interface DrawerEditDraft {
+  id: number;
+  name: string;
+  firstName: string;
+  middleName: string;
+  lastName: string;
+  email: string;
+  countryCode: string;
+  phone: string;
+  profilePicture: string;
+  role: UserRole;
+  isVerified: boolean;
+  isSuspended: boolean;
+  suspensionReason: string;
+}
+
+const COUNTRY_CODES = ["+63", "+1", "+44", "+61", "+65", "+64", "+81", "+971"];
+
+function getUserInitials(name?: string | null, email?: string | null): string {
+  const src = (name || email || "U").trim();
+  const parts = src.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return src.slice(0, 2).toUpperCase();
+}
+
+function formatDateShort(iso?: string | null): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  } catch {
+    return "—";
+  }
+}
+
+function formatPhpFromCents(cents: number): string {
+  const amount = Number(cents || 0) / 100;
+  return `₱${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function roleDisplayLabel(role: string): string {
+  if (role === "ADMIN") return "Admin";
+  if (role === "PET_SITTER") return "Pet Sitter";
+  return "Pet Owner";
+}
+
+function compressImageFileToDataUrl(file: File, maxSize = 512): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
+    if (!allowed.includes(file.type)) {
+      reject(new Error("Please upload a JPG, PNG, or WebP image."));
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      reject(new Error("Image file must be smaller than 8 MB."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read the selected image file."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid or corrupted image file."));
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Image processing unavailable in this browser."));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function UserAvatar({
+  src,
+  name,
+  email,
+  size = "md",
+}: {
+  src?: string | null;
+  name?: string | null;
+  email?: string | null;
+  size?: "sm" | "md" | "lg";
+}) {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  const sizeClass =
+    size === "lg"
+      ? "w-16 h-16 text-lg"
+      : size === "sm"
+      ? "w-8 h-8 text-xs"
+      : "w-10 h-10 text-xs";
+
+  if (src && !imgError) {
+    return (
+      <img
+        src={src}
+        alt={name || email || "User profile"}
+        referrerPolicy="no-referrer"
+        onError={() => setImgError(true)}
+        className={`${sizeClass} rounded-full object-cover border border-slate-200 bg-slate-100 shrink-0`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeClass} rounded-full bg-slate-100 border border-slate-200 text-slate-700 font-bold flex items-center justify-center shrink-0 select-none`}
+    >
+      {getUserInitials(name, email)}
+    </div>
+  );
+}
+
+function buildEditDraftFromUser(u: AdminUserRow): DrawerEditDraft {
+  return {
+    id: u.id,
+    name: u.name || "",
+    firstName: u.firstName || "",
+    middleName: u.middleName || "",
+    lastName: u.lastName || "",
+    email: u.email || "",
+    countryCode: u.countryCode || "+63",
+    phone: u.phone || "",
+    profilePicture: u.profilePicture || "",
+    role: u.role || "PET_OWNER",
+    isVerified: Boolean(u.isVerified),
+    isSuspended: Boolean(u.isSuspended),
+    suspensionReason: u.suspensionReason || "",
+  };
+}
+
 export function AdminUsersPage() {
-  const { user } = useAuth();
-  const { toast } = useToast();
-  const [users, setUsers] = useState<any[]>([]);
-  const [customRoles, setCustomRoles] = useState<any[]>([]);
+  const { user, refreshUser } = useAuth();
+  const { addToast } = useToast();
+
+  const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>("ALL");
   const [activeTab, setActiveTab] = useState<"USERS" | "KYC">("USERS");
 
-  // KYC list state
+  // KYC queue state
   const [kycList, setKycList] = useState<any[]>([]);
   const [loadingKyc, setLoadingKyc] = useState(false);
 
-  // Edit User Modal State (Manual Edit of all Information)
-  const [editModalUser, setEditModalUser] = useState<any | null>(null);
-  const [savingEdit, setSavingEdit] = useState(false);
+  // Slide-Over User Drawer state
+  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>("PROFILE");
+  const [drawerDetail, setDrawerDetail] = useState<UserDetailPayload | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [drawerDraft, setDrawerDraft] = useState<DrawerEditDraft | null>(null);
+  const [photoUrlInput, setPhotoUrlInput] = useState("");
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [savingDrawer, setSavingDrawer] = useState(false);
+  const drawerFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Permanent Delete Modal State
-  const [deleteModalUser, setDeleteModalUser] = useState<any | null>(null);
-  const [deletingUser, setDeletingUser] = useState(false);
-
-  // Create User Modal State (aligned with Sign Up)
+  // Create User modal state (no Custom Role)
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newUser, setNewUser] = useState({
     name: "",
     email: "",
     password: "",
-    role: "PET_OWNER",
-    customRoleId: "",
+    role: "PET_OWNER" as UserRole,
+    countryCode: "+63",
     phone: "",
+    profilePicture: "",
   });
   const [creating, setCreating] = useState(false);
+  const createFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Password Reset Modal State (Admin Reset Password)
-  const [passwordModalUser, setPasswordModalUser] = useState<any | null>(null);
+  // In-app security & confirmation modals (no window.confirm or window.prompt)
+  const [passwordModalUser, setPasswordModalUser] = useState<AdminUserRow | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState("");
   const [resettingPassword, setResettingPassword] = useState(false);
 
-  // Suspension Modal State (Prompt Reason)
-  const [suspendModalUser, setSuspendModalUser] = useState<any | null>(null);
+  const [suspendModalUser, setSuspendModalUser] = useState<AdminUserRow | null>(null);
   const [suspendReasonInput, setSuspendReasonInput] = useState("");
   const [suspending, setSuspending] = useState(false);
 
-  const fetchUsers = async () => {
-    try {
-      const token = await user?.getIdToken();
-      const res = await fetch("/api/v1/admin/users", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setUsers(data);
+  const [unsuspendModalUser, setUnsuspendModalUser] = useState<AdminUserRow | null>(null);
+  const [unsuspending, setUnsuspending] = useState(false);
+
+  const [deleteModalUser, setDeleteModalUser] = useState<AdminUserRow | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
+
+  const [kycRejectTarget, setKycRejectTarget] = useState<{ id: number; name: string } | null>(null);
+  const [kycRejectReason, setKycRejectReason] = useState("Discrepancy in submitted ID document");
+  const [submittingKycReject, setSubmittingKycReject] = useState(false);
+
+  const apiFetch = useCallback(
+    async <T,>(url: string, init: RequestInit = {}): Promise<T> => {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...((init.headers as Record<string, string>) || {}),
+      };
+      let token: string | null = null;
+      if (user && typeof user.getIdToken === "function") {
+        try {
+          token = await user.getIdToken();
+        } catch {
+          token = null;
+        }
       }
-
-      const rolesRes = await fetch("/api/v1/admin/roles", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (rolesRes.ok) {
-        setCustomRoles(await rolesRes.json());
+      if (!token) {
+        token = localStorage.getItem("pawshield_token");
       }
-    } catch (error) {
-      toast({ title: "Failed to fetch data", description: "Network error", type: "error" });
-    } finally {
-      setLoading(false);
-    }
-  };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(url, {
+        ...init,
+        headers,
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `Request failed (${res.status})`);
+      }
+      return data as T;
+    },
+    [user]
+  );
 
-  useEffect(() => {
-    if (user) {
-      fetchUsers();
-      fetchKyc();
-    }
-  }, [user]);
+  const fetchUsers = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      setLoadError(null);
+      try {
+        const data = await apiFetch<AdminUserRow[]>("/api/v1/admin/users");
+        setUsers(Array.isArray(data) ? data : []);
+      } catch (err: any) {
+        const msg = err?.message || "Failed to fetch user directory.";
+        setLoadError(msg);
+        addToast(msg, "error");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [apiFetch, addToast]
+  );
 
-  const fetchKyc = async () => {
+  const fetchKyc = useCallback(async () => {
     setLoadingKyc(true);
     try {
-      const token = await user?.getIdToken();
-      const res = await fetch("/api/sitter-verifications/all", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        setKycList(await res.json());
-      }
-    } catch (e) {
-      console.error("Failed to load KYC list", e);
+      const data = await apiFetch<any[]>("/api/sitter-verifications/all");
+      setKycList(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.error("Failed to load KYC list", err);
     } finally {
       setLoadingKyc(false);
     }
+  }, [apiFetch]);
+
+  useEffect(() => {
+    fetchUsers();
+    fetchKyc();
+  }, [fetchUsers, fetchKyc]);
+
+  const loadUserDetail = useCallback(
+    async (targetUserId: number, fallbackRow?: AdminUserRow) => {
+      setLoadingDetail(true);
+      if (fallbackRow) {
+        setDrawerDraft(buildEditDraftFromUser(fallbackRow));
+        setPhotoUrlInput(
+          fallbackRow.profilePicture && !fallbackRow.profilePicture.startsWith("data:")
+            ? fallbackRow.profilePicture
+            : ""
+        );
+      }
+      try {
+        const detail = await apiFetch<UserDetailPayload>(
+          `/api/v1/admin/users/${targetUserId}/detail`
+        );
+        setDrawerDetail(detail);
+        setDrawerDraft(buildEditDraftFromUser(detail.user));
+        setPhotoUrlInput(
+          detail.user.profilePicture && !detail.user.profilePicture.startsWith("data:")
+            ? detail.user.profilePicture
+            : ""
+        );
+      } catch (err: any) {
+        addToast(err?.message || "Could not load full user profile details.", "error");
+      } finally {
+        setLoadingDetail(false);
+      }
+    },
+    [apiFetch, addToast]
+  );
+
+  const openUserDrawer = (u: AdminUserRow, initialTab: DrawerTab = "PROFILE") => {
+    setSelectedUserId(u.id);
+    setDrawerTab(initialTab);
+    setDrawerDetail(null);
+    loadUserDetail(u.id, u);
   };
 
-  const handleKycStatusChange = async (verifId: number, status: "APPROVED" | "REJECTED", notes?: string) => {
-    try {
-      const token = await user?.getIdToken();
-      const res = await fetch(`/api/sitter-verifications/${verifId}/status`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ status, adminNotes: notes || "" }),
-      });
-      if (res.ok) {
-        toast({
-          title: `KYC ${status === "APPROVED" ? "Approved" : "Rejected"}`,
-          description: `Sitter verification status set to ${status}.`,
-          type: "success",
-        });
-        fetchKyc();
-        fetchUsers();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        toast({ title: "Action Failed", description: err.error || "Failed to update KYC", type: "error" });
-      }
-    } catch (e: any) {
-      toast({ title: "Error", description: e.message, type: "error" });
-    }
+  const closeUserDrawer = () => {
+    setSelectedUserId(null);
+    setDrawerDetail(null);
+    setDrawerDraft(null);
+    setPhotoUrlInput("");
   };
 
-  const handleSaveEditUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editModalUser || !user) return;
-    setSavingEdit(true);
-    try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/v1/admin/users/${editModalUser.id}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          name: editModalUser.name,
-          email: editModalUser.email,
-          phone: editModalUser.phone,
-          role: editModalUser.role,
-          customRoleId: editModalUser.customRoleId ? Number(editModalUser.customRoleId) : null,
-          isVerified: editModalUser.isVerified,
-          isSuspended: editModalUser.isSuspended,
-          suspensionReason: editModalUser.suspensionReason,
-          newPassword: editModalUser.newPassword || undefined,
-        }),
-      });
+  // ---------- PHOTO HANDLERS (FILE UPLOAD OR URL) ----------
 
-      if (res.ok) {
-        toast({
-          title: "User Updated",
-          description: `All information for ${editModalUser.email} has been saved.`,
-          type: "success",
-        });
-        setEditModalUser(null);
-        fetchUsers();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        toast({ title: "Update Failed", description: err.error || "Could not update user", type: "error" });
-      }
+  const handleDrawerFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !drawerDraft) return;
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 512);
+      setDrawerDraft((prev) => (prev ? { ...prev, profilePicture: dataUrl } : prev));
+      setPhotoUrlInput("");
+      addToast("Photo loaded. Click Save Changes to update the user's profile.", "info");
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, type: "error" });
+      addToast(err?.message || "Failed to process image file.", "error");
     } finally {
-      setSavingEdit(false);
+      setUploadingPhoto(false);
     }
   };
 
-  const handleDirectRoleChange = async (userId: number, newRole: string, currentCustomRoleId?: number | null) => {
-    if (!user) return;
+  const handleApplyPhotoUrl = () => {
+    if (!drawerDraft) return;
+    const trimmed = photoUrlInput.trim();
+    if (!trimmed) {
+      addToast("Paste an image URL (https://...) first.", "error");
+      return;
+    }
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/v1/admin/users/${userId}/role`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ role: newRole, customRoleId: currentCustomRoleId || null }),
-      });
-
-      if (res.ok) {
-        toast({
-          title: "Role Changed",
-          description: `Role successfully updated to ${newRole.replace("_", " ")}.`,
-          type: "success",
-        });
-        fetchUsers();
-      } else {
-        const data = await res.json().catch(() => ({}));
-        toast({ title: "Update Failed", description: data.error || "Failed to update role", type: "error" });
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        addToast("Image URL must start with https:// or http://", "error");
+        return;
       }
-    } catch (e) {
-      toast({ title: "Update Failed", description: "Network error", type: "error" });
+      setDrawerDraft((prev) => (prev ? { ...prev, profilePicture: trimmed } : prev));
+      addToast("Preview updated. Click Save Changes to apply.", "info");
+    } catch {
+      addToast("Please enter a valid image URL.", "error");
     }
   };
 
-  const handleDirectCustomRoleChange = async (userId: number, currentRole: string, newCustomRoleId: number | null) => {
-    if (!user) return;
+  const handleCreatePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/v1/admin/users/${userId}/role`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ role: currentRole, customRoleId: newCustomRoleId }),
-      });
+      const dataUrl = await compressImageFileToDataUrl(file, 512);
+      setNewUser((prev) => ({ ...prev, profilePicture: dataUrl }));
+      addToast("Photo attached to new user account.", "info");
+    } catch (err: any) {
+      addToast(err?.message || "Failed to process image file.", "error");
+    }
+  };
 
-      if (res.ok) {
-        toast({ title: "Custom Role Updated", description: "Custom role override updated.", type: "success" });
-        fetchUsers();
-      } else {
-        const data = await res.json().catch(() => ({}));
-        toast({ title: "Update Failed", description: data.error || "Failed to update custom role", type: "error" });
+  // ---------- MUTATION HANDLERS ----------
+
+  const handleSaveDrawerProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!drawerDraft) return;
+    setSavingDrawer(true);
+    try {
+      const res = await apiFetch<{ user: AdminUserRow }>(
+        `/api/v1/admin/users/${drawerDraft.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: drawerDraft.name,
+            firstName: drawerDraft.firstName,
+            middleName: drawerDraft.middleName,
+            lastName: drawerDraft.lastName,
+            email: drawerDraft.email,
+            countryCode: drawerDraft.countryCode,
+            phone: drawerDraft.phone,
+            profilePicture: drawerDraft.profilePicture,
+            role: drawerDraft.role,
+            isVerified: drawerDraft.isVerified,
+            isSuspended: drawerDraft.isSuspended,
+            suspensionReason: drawerDraft.suspensionReason,
+          }),
+        }
+      );
+
+      const updated = res.user;
+      setUsers((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      setDrawerDetail((prev) => (prev ? { ...prev, user: updated } : prev));
+      setDrawerDraft(buildEditDraftFromUser(updated));
+      if (user?.email && updated.email.toLowerCase() === user.email.toLowerCase()) {
+        refreshUser().catch(() => {});
       }
-    } catch (e) {
-      toast({ title: "Update Failed", description: "Network error", type: "error" });
+      addToast(`Saved profile & photo updates for ${updated.name || updated.email}.`, "success");
+    } catch (err: any) {
+      addToast(err?.message || "Could not update user profile.", "error");
+    } finally {
+      setSavingDrawer(false);
+    }
+  };
+
+  const handleDirectRoleChange = async (userId: number, nextRole: UserRole) => {
+    try {
+      const updated = await apiFetch<AdminUserRow>(`/api/v1/admin/users/${userId}/role`, {
+        method: "PATCH",
+        body: JSON.stringify({ role: nextRole }),
+      });
+      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role: updated.role } : u)));
+      if (selectedUserId === userId) {
+        setDrawerDraft((prev) => (prev ? { ...prev, role: updated.role } : prev));
+        setDrawerDetail((prev) => (prev ? { ...prev, user: { ...prev.user, role: updated.role } } : prev));
+      }
+      addToast(`Role updated to ${roleDisplayLabel(nextRole)}.`, "success");
+    } catch (err: any) {
+      addToast(err?.message || "Failed to update role.", "error");
     }
   };
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newUser.password || newUser.password.trim().length < 8) {
-      toast({
-        title: "Invalid Password",
-        description: "Password must be at least 8 characters.",
-        type: "error",
-      });
+      addToast("Password must be at least 8 characters.", "error");
       return;
     }
     setCreating(true);
     try {
-      const token = await user?.getIdToken();
-      const res = await fetch("/api/v1/admin/users/manual", {
+      const created = await apiFetch<AdminUserRow>("/api/v1/admin/users/manual", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify({
-          name: newUser.name,
-          email: newUser.email,
+          name: newUser.name.trim(),
+          email: newUser.email.trim(),
           password: newUser.password.trim(),
           role: newUser.role,
-          phone: newUser.phone || undefined,
-          customRoleId: newUser.customRoleId ? Number(newUser.customRoleId) : null,
+          countryCode: newUser.countryCode,
+          phone: newUser.phone.trim() || undefined,
+          profilePicture: newUser.profilePicture || undefined,
         }),
       });
-
-      if (res.ok) {
-        const createdUser = await res.json();
-        toast({
-          title: "User Created Successfully",
-          description: `Account created for ${createdUser.email}.`,
-          type: "success",
-        });
-        setShowCreateModal(false);
-        setNewUser({ name: "", email: "", password: "", role: "PET_OWNER", customRoleId: "", phone: "" });
-        fetchUsers();
-      } else {
-        const data = await res.json().catch(() => ({}));
-        toast({ title: "Creation Failed", description: data.error || "Failed to create user", type: "error" });
-      }
-    } catch (error: any) {
-      toast({ title: "Creation Failed", description: error.message || "Failed to reach server", type: "error" });
+      addToast(`Account created for ${created.email}.`, "success");
+      setShowCreateModal(false);
+      setNewUser({
+        name: "",
+        email: "",
+        password: "",
+        role: "PET_OWNER",
+        countryCode: "+63",
+        phone: "",
+        profilePicture: "",
+      });
+      fetchUsers(true);
+    } catch (err: any) {
+      addToast(err?.message || "Failed to create user.", "error");
     } finally {
       setCreating(false);
     }
@@ -296,37 +601,20 @@ export function AdminUsersPage() {
     e.preventDefault();
     if (!passwordModalUser) return;
     if (!newPasswordInput || newPasswordInput.trim().length < 8) {
-      toast({ title: "Invalid Password", description: "Password must be at least 8 characters.", type: "error" });
+      addToast("Password must be at least 8 characters.", "error");
       return;
     }
-
     setResettingPassword(true);
     try {
-      const token = await user?.getIdToken();
-      const res = await fetch(`/api/v1/admin/users/${passwordModalUser.id}/password`, {
+      await apiFetch(`/api/v1/admin/users/${passwordModalUser.id}/password`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify({ newPassword: newPasswordInput.trim() }),
       });
-
-      const data = await res.json();
-      if (res.ok) {
-        toast({
-          title: "Password Reset Successfully",
-          description: `New password saved for ${passwordModalUser.email}.`,
-          type: "success",
-        });
-        setPasswordModalUser(null);
-        setNewPasswordInput("");
-        fetchUsers();
-      } else {
-        toast({ title: "Password Reset Failed", description: data.error || "Could not reset password", type: "error" });
-      }
+      addToast(`Password reset saved for ${passwordModalUser.email}.`, "success");
+      setPasswordModalUser(null);
+      setNewPasswordInput("");
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, type: "error" });
+      addToast(err?.message || "Could not reset password.", "error");
     } finally {
       setResettingPassword(false);
     }
@@ -336,511 +624,723 @@ export function AdminUsersPage() {
     e.preventDefault();
     if (!suspendModalUser) return;
     if (!suspendReasonInput.trim()) {
-      toast({ title: "Reason Required", description: "Please enter the reason for suspension.", type: "error" });
+      addToast("Please enter a reason for suspension.", "error");
       return;
     }
-
     setSuspending(true);
     try {
-      const token = await user?.getIdToken();
-      const res = await fetch(`/api/v1/admin/users/${suspendModalUser.id}/suspend`, {
+      await apiFetch(`/api/v1/admin/users/${suspendModalUser.id}/suspend`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify({ reason: suspendReasonInput.trim() }),
       });
-
-      const data = await res.json();
-      if (res.ok) {
-        toast({
-          title: "User Suspended",
-          description: `User suspended. Real-time prompt alert dispatched to user.`,
-          type: "success",
-        });
-        setSuspendModalUser(null);
-        setSuspendReasonInput("");
-        fetchUsers();
-      } else {
-        toast({ title: "Suspension Failed", description: data.error || "Could not suspend user", type: "error" });
+      addToast(`Account suspended for ${suspendModalUser.email}.`, "success");
+      const targetId = suspendModalUser.id;
+      setSuspendModalUser(null);
+      setSuspendReasonInput("");
+      await fetchUsers(true);
+      if (selectedUserId === targetId) {
+        loadUserDetail(targetId);
       }
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, type: "error" });
+      addToast(err?.message || "Could not suspend account.", "error");
     } finally {
       setSuspending(false);
     }
   };
 
-  const handleUnsuspendUser = async (u: any) => {
-    if (!confirm(`Are you sure you want to lift the suspension for ${u.name || u.email}?`)) return;
-
+  const handleConfirmUnsuspend = async () => {
+    if (!unsuspendModalUser) return;
+    setUnsuspending(true);
     try {
-      const token = await user?.getIdToken();
-      const res = await fetch(`/api/v1/admin/users/${u.id}/unsuspend`, {
+      await apiFetch(`/api/v1/admin/users/${unsuspendModalUser.id}/unsuspend`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
       });
-
-      if (res.ok) {
-        toast({ title: "Suspension Lifted", description: `User ${u.email} restored to full active standing.`, type: "success" });
-        fetchUsers();
-      } else {
-        const data = await res.json().catch(() => ({}));
-        toast({ title: "Action Failed", description: data.error || "Failed to unsuspend user", type: "error" });
+      addToast(`Suspension lifted for ${unsuspendModalUser.email}.`, "success");
+      const targetId = unsuspendModalUser.id;
+      setUnsuspendModalUser(null);
+      await fetchUsers(true);
+      if (selectedUserId === targetId) {
+        loadUserDetail(targetId);
       }
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, type: "error" });
+      addToast(err?.message || "Could not lift suspension.", "error");
+    } finally {
+      setUnsuspending(false);
     }
   };
 
   const handlePermanentDeleteUser = async () => {
-    if (!deleteModalUser || !user) return;
+    if (!deleteModalUser) return;
     setDeletingUser(true);
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/v1/admin/users/${deleteModalUser.id}`, {
+      await apiFetch(`/api/v1/admin/users/${deleteModalUser.id}`, {
         method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
       });
-
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        toast({
-          title: "User Permanently Deleted",
-          description: data.message || `Account ${deleteModalUser.email} and all data were totally removed from the database.`,
-          type: "success",
-        });
-        setDeleteModalUser(null);
-        if (editModalUser?.id === deleteModalUser.id) {
-          setEditModalUser(null);
-        }
-        fetchUsers();
-      } else {
-        toast({
-          title: "Deletion Failed",
-          description: data.error || "Could not delete user from database.",
-          type: "error",
-        });
+      addToast(`Permanently deleted ${deleteModalUser.email}.`, "success");
+      const deletedId = deleteModalUser.id;
+      setDeleteModalUser(null);
+      if (selectedUserId === deletedId) {
+        closeUserDrawer();
       }
+      fetchUsers(true);
     } catch (err: any) {
-      toast({
-        title: "Error",
-        description: err.message || "Network connection error",
-        type: "error",
-      });
+      addToast(err?.message || "Could not delete user.", "error");
     } finally {
       setDeletingUser(false);
     }
   };
 
-  const filteredUsers = users.filter((u) =>
-    u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (u.name || "").toLowerCase().includes(searchTerm.toLowerCase())
+  const handleKycStatusChange = async (
+    verifId: number,
+    status: "APPROVED" | "REJECTED",
+    notes?: string
+  ) => {
+    try {
+      await apiFetch(`/api/sitter-verifications/${verifId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status, adminNotes: notes || "" }),
+      });
+      addToast(
+        `Sitter KYC ${status === "APPROVED" ? "approved" : "rejected"}.`,
+        "success"
+      );
+      fetchKyc();
+      fetchUsers(true);
+      if (selectedUserId) {
+        loadUserDetail(selectedUserId);
+      }
+    } catch (err: any) {
+      addToast(err?.message || "Failed to update KYC status.", "error");
+    }
+  };
+
+  const handleConfirmKycReject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!kycRejectTarget) return;
+    setSubmittingKycReject(true);
+    try {
+      await handleKycStatusChange(kycRejectTarget.id, "REJECTED", kycRejectReason.trim());
+      setKycRejectTarget(null);
+    } finally {
+      setSubmittingKycReject(false);
+    }
+  };
+
+  // ---------- DERIVED METRICS & FILTERING ----------
+
+  const metrics = useMemo(() => {
+    const total = users.length;
+    const owners = users.filter((u) => u.role === "PET_OWNER").length;
+    const sitters = users.filter((u) => u.role === "PET_SITTER").length;
+    const admins = users.filter((u) => u.role === "ADMIN").length;
+    const suspended = users.filter((u) => u.isSuspended).length;
+    const pendingKyc = kycList.filter((k) => k.status === "PENDING").length;
+    return { total, owners, sitters, admins, suspended, pendingKyc };
+  }, [users, kycList]);
+
+  const filteredUsers = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return users.filter((u) => {
+      if (roleFilter === "SUSPENDED" && !u.isSuspended) return false;
+      if (
+        roleFilter !== "ALL" &&
+        roleFilter !== "SUSPENDED" &&
+        u.role !== roleFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const fullPhone = `${u.countryCode || ""} ${u.phone || ""}`.toLowerCase();
+      return (
+        u.email.toLowerCase().includes(q) ||
+        (u.name || "").toLowerCase().includes(q) ||
+        (u.firstName || "").toLowerCase().includes(q) ||
+        (u.lastName || "").toLowerCase().includes(q) ||
+        fullPhone.includes(q) ||
+        u.role.toLowerCase().includes(q)
+      );
+    });
+  }, [users, searchTerm, roleFilter]);
+
+  const activeUserForDrawer =
+    drawerDetail?.user || users.find((u) => u.id === selectedUserId) || null;
+  const isDrawerSelf = Boolean(
+    activeUserForDrawer &&
+      user?.email &&
+      activeUserForDrawer.email.toLowerCase() === user.email.toLowerCase()
   );
 
   return (
     <div className="space-y-6">
-      <div className="bg-slate-900 rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-slate-800 shadow-sm">
-        <div className="flex items-center gap-3">
-          <ShieldAlert className="w-6 h-6 text-amber-500 shrink-0" />
-          <div>
-            <h1 className="text-white font-black text-base tracking-wide uppercase">Role & Access Management</h1>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Reset Admin/User passwords, suspend accounts with prompt reasons in real-time, and create manual accounts aligned with Sign Up.
-            </p>
-          </div>
+      {/* Crisp Daylight Workspace Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            User Management
+          </h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Inspect user profiles, photos, verification standing, pets, and bookings — and manage roles or account security.
+          </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
+            type="button"
+            onClick={() => {
+              fetchUsers(true);
+              fetchKyc();
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Refresh
+          </button>
+          <button
+            type="button"
             onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-sm"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
-            Create Manual User
+            Create User
           </button>
         </div>
       </div>
 
-      {/* View Switcher Tabs */}
-      <div className="flex items-center gap-2">
+      {/* 4-Metric Flat KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Total Accounts
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-slate-900 tabular-nums">
+              {metrics.total}
+            </span>
+            <span className="text-xs text-slate-500 tabular-nums">
+              {metrics.admins} admin{metrics.admins === 1 ? "" : "s"}
+            </span>
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Pet Owners
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-slate-900 tabular-nums">
+              {metrics.owners}
+            </span>
+            <span className="text-xs text-slate-500">active parents</span>
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Pet Sitters
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-indigo-700 tabular-nums">
+              {metrics.sitters}
+            </span>
+            <span className="text-xs text-slate-500 tabular-nums">
+              {metrics.pendingKyc} pending KYC
+            </span>
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Suspended Accounts
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span
+              className={`text-2xl font-bold tabular-nums ${
+                metrics.suspended > 0 ? "text-rose-600" : "text-emerald-700"
+              }`}
+            >
+              {metrics.suspended}
+            </span>
+            <span className="text-xs text-slate-500">
+              {metrics.suspended === 0 ? "all in good standing" : "action holds"}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Primary Workspace Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         <button
+          type="button"
           onClick={() => setActiveTab("USERS")}
-          className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border transition-colors ${
             activeTab === "USERS"
-              ? "bg-slate-900 text-white shadow-xs"
-              : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+              ? "bg-indigo-600 text-white border-indigo-600"
+              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
           }`}
         >
-          <Users className="w-4 h-4" />
-          <span>User Directory ({users.length})</span>
+          <Users className="w-3.5 h-3.5" />
+          User Directory
+          <span className="tabular-nums opacity-85">({users.length})</span>
         </button>
         <button
+          type="button"
           onClick={() => {
             setActiveTab("KYC");
             fetchKyc();
           }}
-          className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border transition-colors ${
             activeTab === "KYC"
-              ? "bg-slate-900 text-white shadow-xs"
-              : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+              ? "bg-indigo-600 text-white border-indigo-600"
+              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
           }`}
         >
-          <FileCheck className="w-4 h-4 text-purple-500" />
-          <span>Sitter KYC & Disbursement Approvals</span>
-          {kycList.filter((k) => k.status === "PENDING").length > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black">
-              {kycList.filter((k) => k.status === "PENDING").length}
+          <FileCheck className="w-3.5 h-3.5" />
+          Sitter KYC &amp; Disbursements
+          {metrics.pendingKyc > 0 && (
+            <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-bold tabular-nums">
+              {metrics.pendingKyc}
             </span>
           )}
         </button>
       </div>
 
-      {activeTab === "USERS" ? (
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-50/50">
-          <div className="relative w-full sm:w-96">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search by name, email, or role..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-slate-900 focus:outline-none"
-            />
+      {/* Error Recovery Banner */}
+      {loadError && (
+        <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs text-rose-800">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
           </div>
-          <div className="text-xs font-bold text-slate-500 flex items-center gap-2">
-            <span>Total: {users.length} accounts</span>
-            <button
-              onClick={fetchUsers}
-              className="p-1.5 hover:bg-slate-200 rounded-lg text-slate-500 transition-colors"
-              title="Refresh users"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => fetchUsers()}
+            className="px-3 py-1 bg-white border border-rose-300 text-rose-700 font-semibold rounded-md hover:bg-rose-100"
+          >
+            Retry
+          </button>
         </div>
+      )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-                <th className="px-6 py-3.5">User Identity</th>
-                <th className="px-6 py-3.5">Role</th>
-                <th className="px-6 py-3.5">Account Status</th>
-                <th className="px-6 py-3.5">Custom Role</th>
-                <th className="px-6 py-3.5">Created</th>
-                <th className="px-6 py-3.5 text-right">Actions & Security</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-slate-400">
-                    Loading accounts...
-                  </td>
+      {/* ================================================================= */}
+      {/* TAB 1: CLEAN STREAMLINED USER DIRECTORY (NO CUSTOM ROLE COLUMN)   */}
+      {/* ================================================================= */}
+      {activeTab === "USERS" ? (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          {/* Filter & Search Toolbar */}
+          <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="relative w-full lg:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search by name, email, or phone..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 bg-slate-50 focus:bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "ALL", label: "All", count: metrics.total },
+                  { id: "PET_OWNER", label: "Pet Owners", count: metrics.owners },
+                  { id: "PET_SITTER", label: "Pet Sitters", count: metrics.sitters },
+                  { id: "ADMIN", label: "Admins", count: metrics.admins },
+                  { id: "SUSPENDED", label: "Suspended", count: metrics.suspended },
+                ] as const
+              ).map((seg) => (
+                <button
+                  key={seg.id}
+                  type="button"
+                  onClick={() => setRoleFilter(seg.id)}
+                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors tabular-nums ${
+                    roleFilter === seg.id
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  {seg.label} ({seg.count})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
+                  <th className="px-5 py-3">User</th>
+                  <th className="px-4 py-3">Contact</th>
+                  <th className="px-4 py-3">Role</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Joined</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
-              ) : filteredUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-slate-400">
-                    No accounts match your query.
-                  </td>
-                </tr>
-              ) : (
-                filteredUsers.map((u) => {
-                  const isCurrentLoggedUser = u.email.toLowerCase() === (user?.email || "").toLowerCase();
-                  return (
-                    <tr
-                      key={u.id}
-                      className={`hover:bg-slate-50/80 transition-colors ${
-                        isCurrentLoggedUser ? "bg-amber-50/30" : ""
-                      } ${u.isSuspended ? "bg-red-50/40" : ""}`}
-                    >
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
-                          <div className="font-bold text-slate-900">{u.name || "Unnamed User"}</div>
-                          {isCurrentLoggedUser && (
-                            <span className="text-[10px] bg-emerald-100 text-emerald-800 font-extrabold px-2 py-0.5 rounded-full border border-emerald-200">
-                              YOU
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-slate-500 font-mono mt-0.5">{u.email}</div>
-                        {u.phone && (
-                          <div className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
-                            <Phone className="w-3 h-3 text-slate-400" />
-                            {u.phone}
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {loading ? (
+                  [1, 2, 3, 4].map((n) => (
+                    <tr key={n} className="animate-pulse">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-full bg-slate-200" />
+                          <div className="space-y-1.5">
+                            <div className="h-3.5 w-32 bg-slate-200 rounded" />
+                            <div className="h-3 w-44 bg-slate-100 rounded" />
                           </div>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
-                          {u.role === "ADMIN" ? (
-                            <Shield className="w-4 h-4 text-amber-600 shrink-0" />
-                          ) : u.role === "PET_SITTER" ? (
-                            <User className="w-4 h-4 text-purple-600 shrink-0" />
-                          ) : (
-                            <User className="w-4 h-4 text-slate-400 shrink-0" />
-                          )}
-                          <select
-                            value={u.role}
-                            onChange={(e) => handleDirectRoleChange(u.id, e.target.value, u.customRoleId)}
-                            className={`border rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer outline-none shadow-2xs ${
-                              u.role === "ADMIN"
-                                ? "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100"
-                                : u.role === "PET_SITTER"
-                                ? "bg-purple-50 border-purple-300 text-purple-900 hover:bg-purple-100"
-                                : "bg-blue-50 border-blue-300 text-blue-900 hover:bg-blue-100"
-                            }`}
-                            title="Click to change base role immediately"
-                          >
-                            <option value="PET_OWNER">PET OWNER</option>
-                            <option value="PET_SITTER">PET SITTER</option>
-                            <option value="ADMIN">ADMIN</option>
-                          </select>
                         </div>
                       </td>
-                      <td className="px-6 py-4">
-                        {u.isSuspended ? (
-                          <div className="space-y-1">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-800 border border-red-200">
-                              <Ban className="w-3 h-3" />
-                              Suspended
-                            </span>
-                            {u.suspensionReason && (
-                              <p className="text-[11px] text-red-700 italic max-w-xs line-clamp-2" title={u.suspensionReason}>
-                                "{u.suspensionReason}"
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            <CheckCircle className="w-3 h-3" />
-                            Active
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <select
-                          value={u.customRoleId || ""}
-                          onChange={(e) =>
-                            handleDirectCustomRoleChange(u.id, u.role, e.target.value ? Number(e.target.value) : null)
-                          }
-                          className="bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                      <td className="px-4 py-3.5"><div className="h-3 w-24 bg-slate-100 rounded" /></td>
+                      <td className="px-4 py-3.5"><div className="h-7 w-28 bg-slate-100 rounded-md" /></td>
+                      <td className="px-4 py-3.5"><div className="h-3.5 w-16 bg-slate-100 rounded" /></td>
+                      <td className="px-4 py-3.5"><div className="h-3 w-20 bg-slate-100 rounded" /></td>
+                      <td className="px-5 py-3.5"><div className="h-7 w-28 bg-slate-100 rounded-md ml-auto" /></td>
+                    </tr>
+                  ))
+                ) : filteredUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-6 py-14 text-center space-y-2">
+                      <p className="text-sm font-semibold text-slate-800">
+                        No accounts match your filter
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Try clearing your search or switching role filters.
+                      </p>
+                      {(searchTerm || roleFilter !== "ALL") && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchTerm("");
+                            setRoleFilter("ALL");
+                          }}
+                          className="mt-2 inline-flex items-center px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg"
                         >
-                          <option value="">-- No Custom Role --</option>
-                          {customRoles.map((cr) => (
-                            <option key={cr.id} value={cr.id}>
-                              {cr.name}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-6 py-4 text-xs text-slate-500">
-                        {new Date(u.createdAt).toLocaleDateString()}
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end flex-wrap gap-1.5">
-                          {/* Edit All Info */}
-                          <button
-                            onClick={() => {
-                              setEditModalUser({
-                                id: u.id,
-                                name: u.name || "",
-                                email: u.email || "",
-                                phone: u.phone || "",
-                                role: u.role || "PET_OWNER",
-                                customRoleId: u.customRoleId || "",
-                                isVerified: Boolean(u.isVerified),
-                                isSuspended: Boolean(u.isSuspended),
-                                suspensionReason: u.suspensionReason || "",
-                                newPassword: "",
-                              });
-                            }}
-                            className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 flex items-center gap-1 transition-colors"
-                            title="Manually edit all information of this user"
-                          >
-                            <Edit className="w-3 h-3 text-blue-600" />
-                            Edit Info
-                          </button>
+                          Clear Filters
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredUsers.map((u) => {
+                    const isSelf =
+                      Boolean(user?.email) &&
+                      u.email.toLowerCase() === (user?.email || "").toLowerCase();
+                    const isSelected = selectedUserId === u.id;
+                    const formattedPhone = u.phone
+                      ? `${u.countryCode || "+63"} ${u.phone}`
+                      : "";
 
-                          {/* Reset Password Action for Admin and any User */}
-                          <button
-                            onClick={() => {
-                              setPasswordModalUser(u);
-                              setNewPasswordInput("");
-                            }}
-                            className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 flex items-center gap-1 transition-colors"
-                            title="Reset password for this user or admin"
-                          >
-                            <Key className="w-3 h-3 text-slate-600" />
-                            Reset Password
-                          </button>
+                    return (
+                      <tr
+                        key={u.id}
+                        onClick={() => openUserDrawer(u, "PROFILE")}
+                        className={`cursor-pointer transition-colors ${
+                          isSelected
+                            ? "bg-indigo-50/70"
+                            : u.isSuspended
+                            ? "bg-rose-50/30 hover:bg-rose-50/60"
+                            : "hover:bg-slate-50/90"
+                        }`}
+                      >
+                        {/* User Avatar + Name + Email */}
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <UserAvatar
+                              src={u.profilePicture}
+                              name={u.name}
+                              email={u.email}
+                              size="md"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-slate-900 truncate">
+                                  {u.name || "Unnamed Account"}
+                                </span>
+                                {isSelf && (
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
+                                    You
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-slate-500 font-mono truncate">
+                                {u.email}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
 
-                          {/* Suspend / Unsuspend Actions */}
-                          {u.isSuspended ? (
-                            <>
+                        {/* Contact */}
+                        <td className="px-4 py-3.5 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                          {formattedPhone ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <Phone className="w-3.5 h-3.5 text-slate-400" />
+                              {formattedPhone}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        {/* Inline Base Role Selector */}
+                        <td
+                          className="px-4 py-3.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1.5">
+                            {u.role === "ADMIN" ? (
+                              <Shield className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            ) : (
+                              <UserIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            )}
+                            <select
+                              value={u.role}
+                              aria-label={`Change role for ${u.email}`}
+                              onChange={(e) =>
+                                handleDirectRoleChange(u.id, e.target.value as UserRole)
+                              }
+                              className="bg-white border border-slate-200 hover:border-slate-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
+                            >
+                              <option value="PET_OWNER">Pet Owner</option>
+                              <option value="PET_SITTER">Pet Sitter</option>
+                              <option value="ADMIN">Admin</option>
+                            </select>
+                          </div>
+                        </td>
+
+                        {/* Status & Verification */}
+                        <td className="px-4 py-3.5">
+                          <div className="space-y-0.5">
+                            {u.isSuspended ? (
+                              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700">
+                                <Ban className="w-3.5 h-3.5 text-rose-600" />
+                                Suspended
+                              </div>
+                            ) : (
+                              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                Active
+                              </div>
+                            )}
+                            <div className="text-[11px] text-slate-500 flex items-center gap-1">
+                              {u.isSuspended && u.suspensionReason ? (
+                                <span
+                                  className="text-rose-600 truncate max-w-[180px]"
+                                  title={u.suspensionReason}
+                                >
+                                  {u.suspensionReason}
+                                </span>
+                              ) : u.isVerified ? (
+                                <>
+                                  <BadgeCheck className="w-3 h-3 text-indigo-600" />
+                                  <span>Verified</span>
+                                </>
+                              ) : (
+                                <span>Unverified</span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Joined Date */}
+                        <td className="px-4 py-3.5 text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                          {formatDateShort(u.createdAt)}
+                        </td>
+
+                        {/* Actions */}
+                        <td
+                          className="px-5 py-3.5 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openUserDrawer(u, "PROFILE")}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
+                            >
+                              <SlidersHorizontal className="w-3.5 h-3.5" />
+                              Inspect &amp; Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPasswordModalUser(u);
+                                setNewPasswordInput("");
+                              }}
+                              title="Reset password"
+                              aria-label="Reset password"
+                              className="p-1.5 text-slate-500 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+                            >
+                              <Key className="w-3.5 h-3.5" />
+                            </button>
+                            {u.isSuspended ? (
                               <button
+                                type="button"
+                                onClick={() => setUnsuspendModalUser(u)}
+                                title="Lift suspension"
+                                aria-label="Lift suspension"
+                                className="p-1.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
                                 onClick={() => {
                                   setSuspendModalUser(u);
-                                  setSuspendReasonInput(u.suspensionReason || "");
+                                  setSuspendReasonInput("");
                                 }}
-                                className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition-colors"
-                                title="Update prompt suspension reason"
+                                title="Suspend account"
+                                aria-label="Suspend account"
+                                className="p-1.5 text-slate-500 hover:text-rose-700 bg-white border border-slate-200 hover:border-rose-200 hover:bg-rose-50 rounded-lg transition-colors"
                               >
-                                Edit Reason
+                                <Ban className="w-3.5 h-3.5" />
                               </button>
+                            )}
+                            {!isSelf && (
                               <button
-                                onClick={() => handleUnsuspendUser(u)}
-                                className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-300 transition-colors"
-                                title="Restore account standing"
+                                type="button"
+                                onClick={() => setDeleteModalUser(u)}
+                                title="Delete account permanently"
+                                aria-label="Delete account permanently"
+                                className="p-1.5 text-slate-400 hover:text-rose-700 bg-white border border-slate-200 hover:border-rose-200 hover:bg-rose-50 rounded-lg transition-colors"
                               >
-                                Unsuspend
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
-                            </>
-                          ) : (
-                            <button
-                              onClick={() => {
-                                setSuspendModalUser(u);
-                                setSuspendReasonInput("");
-                              }}
-                              className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 flex items-center gap-1 transition-colors"
-                              title="Suspend this user account with prompt reason"
-                            >
-                              <Ban className="w-3 h-3 text-red-600" />
-                              Suspend
-                            </button>
-                          )}
-
-                          {/* Total Permanent Delete Option from Database */}
-                          {!isCurrentLoggedUser && (
-                            <button
-                              onClick={() => setDeleteModalUser(u)}
-                              className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 flex items-center gap-1 transition-colors cursor-pointer"
-                              title="Totally delete this user and all associated records from Database"
-                            >
-                              <Trash2 className="w-3 h-3 text-rose-600" />
-                              Delete
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
       ) : (
-        /* KYC & Disbursement Review Table */
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+        /* ================================================================= */
+        /* TAB 2: SITTER KYC & DISBURSEMENT APPROVALS                        */
+        /* ================================================================= */
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Sitter KYC & Disbursement Verification</h2>
-              <p className="text-xs text-slate-500">Review government IDs and bank accounts. Approving locks the sitter's disbursement details.</p>
+              <h2 className="text-sm font-bold text-slate-900">
+                Sitter KYC &amp; Disbursement Verification
+              </h2>
+              <p className="text-xs text-slate-500">
+                Review submitted government IDs and payout accounts. Approving locks the sitter&apos;s disbursement details.
+              </p>
             </div>
             <button
+              type="button"
               onClick={fetchKyc}
-              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
             >
-              <RefreshCw className="w-3.5 h-3.5" /> Refresh List
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh Queue
             </button>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-                  <th className="px-6 py-3.5">Sitter Identity</th>
-                  <th className="px-6 py-3.5">Government ID</th>
-                  <th className="px-6 py-3.5">Disbursement Account</th>
-                  <th className="px-6 py-3.5">KYC Status</th>
-                  <th className="px-6 py-3.5 text-right">Approval Actions</th>
+                <tr className="bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
+                  <th className="px-5 py-3">Sitter Identity</th>
+                  <th className="px-4 py-3">Government ID</th>
+                  <th className="px-4 py-3">Disbursement Account</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {loadingKyc ? (
                   <tr>
-                    <td colSpan={5} className="px-6 py-12 text-center text-slate-400">Loading KYC submissions...</td>
+                    <td colSpan={5} className="px-6 py-12 text-center text-slate-500">
+                      Loading KYC submissions...
+                    </td>
                   </tr>
                 ) : kycList.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-6 py-12 text-center text-slate-400">No sitter KYC submissions recorded yet.</td>
+                    <td colSpan={5} className="px-6 py-12 text-center text-slate-500">
+                      No sitter KYC submissions recorded yet.
+                    </td>
                   </tr>
                 ) : (
                   kycList.map((k) => (
                     <tr key={k.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="px-6 py-4">
-                        <div className="font-bold text-slate-900">{k.legal_first_name} {k.legal_last_name}</div>
-                        <div className="text-slate-500 text-xs">{k.user_email || k.email}</div>
-                        <div className="text-[11px] text-slate-400">{k.mobile_number} • {k.city || "PH"}</div>
+                      <td className="px-5 py-3.5">
+                        <div className="font-semibold text-slate-900">
+                          {k.legal_first_name} {k.legal_last_name}
+                        </div>
+                        <div className="text-slate-500 font-mono">
+                          {k.user_email || k.email}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {k.mobile_number} · {k.city || "PH"}
+                        </div>
                       </td>
-                      <td className="px-6 py-4">
-                        <div className="font-bold text-slate-800">{k.id_type}</div>
-                        <div className="text-xs font-mono text-slate-500">{k.id_number}</div>
+                      <td className="px-4 py-3.5">
+                        <div className="font-semibold text-slate-800">{k.id_type}</div>
+                        <div className="font-mono text-slate-500">{k.id_number}</div>
                         {k.id_front_url && (
                           <a
                             href={k.id_front_url}
                             target="_blank"
-                            rel="noreferrer"
-                            className="text-[11px] text-blue-600 hover:underline font-semibold block mt-0.5"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-indigo-600 hover:underline font-semibold mt-0.5"
                           >
-                            View ID Document ↗
+                            View ID Document
+                            <ExternalLink className="w-3 h-3" />
                           </a>
                         )}
                       </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-1.5 font-bold text-slate-900">
-                          <CreditCard className="w-3.5 h-3.5 text-slate-500" />
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                          <CreditCard className="w-3.5 h-3.5 text-slate-400" />
                           {k.bank_name || "N/A"}
                         </div>
-                        <div className="text-xs text-slate-600">{k.bank_account_name}</div>
-                        <div className="text-xs font-mono text-slate-500">{k.bank_account_number}</div>
+                        <div className="text-slate-600">{k.bank_account_name}</div>
+                        <div className="font-mono text-slate-500">{k.bank_account_number}</div>
                       </td>
-                      <td className="px-6 py-4">
+                      <td className="px-4 py-3.5">
                         {k.status === "APPROVED" ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            <CheckCircle className="w-3 h-3" /> Approved & Locked
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Approved &amp; Locked
                           </span>
                         ) : k.status === "REJECTED" ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-800 border border-red-200">
-                            <AlertCircle className="w-3 h-3" /> Rejected
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700">
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            Rejected
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                            <RefreshCw className="w-3 h-3 animate-spin" /> Pending Review
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            Pending Review
                           </span>
                         )}
                       </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                      <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           {k.status !== "APPROVED" && (
                             <button
+                              type="button"
                               onClick={() => handleKycStatusChange(k.id, "APPROVED")}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1 shadow-2xs"
-                              title="Approve KYC and Lock Disbursement Account"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors"
                             >
-                              <Check className="w-3 h-3" /> Approve KYC
+                              <Check className="w-3.5 h-3.5" />
+                              Approve
                             </button>
                           )}
                           {k.status !== "REJECTED" && (
                             <button
+                              type="button"
                               onClick={() => {
-                                const reason = prompt("Enter rejection reason for sitter:", "Discrepancy in ID document");
-                                if (reason !== null) {
-                                  handleKycStatusChange(k.id, "REJECTED", reason);
-                                }
+                                setKycRejectTarget({
+                                  id: k.id,
+                                  name: `${k.legal_first_name || ""} ${k.legal_last_name || ""}`.trim() || k.email,
+                                });
+                                setKycRejectReason("Discrepancy in submitted ID document");
                               }}
-                              className="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-bold transition-all flex items-center gap-1"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition-colors"
                             >
-                              <X className="w-3 h-3" /> Reject
+                              <X className="w-3.5 h-3.5" />
+                              Reject
                             </button>
                           )}
                         </div>
@@ -854,44 +1354,849 @@ export function AdminUsersPage() {
         </div>
       )}
 
-      {/* Manual User Creation Modal (Aligned with Sign Up) */}
+      {/* ================================================================= */}
+      {/* SLIDE-OVER USER PROFILE & EDIT DRAWER                             */}
+      {/* ================================================================= */}
+      {selectedUserId !== null && drawerDraft && activeUserForDrawer && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            onClick={closeUserDrawer}
+          />
+
+          {/* Right Slide-Over Panel */}
+          <aside className="relative z-10 w-full max-w-xl bg-white h-full border-l border-slate-200 shadow-2xl flex flex-col">
+            {/* Drawer Header */}
+            <div className="px-6 py-5 border-b border-slate-200 flex items-start justify-between gap-4 bg-slate-50/70">
+              <div className="flex items-center gap-4 min-w-0">
+                <UserAvatar
+                  src={drawerDraft.profilePicture}
+                  name={drawerDraft.name}
+                  email={drawerDraft.email}
+                  size="lg"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-lg font-bold text-slate-900 truncate">
+                      {drawerDraft.name || "Unnamed Account"}
+                    </h2>
+                    <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
+                      {roleDisplayLabel(drawerDraft.role)}
+                    </span>
+                  </div>
+                  <p className="text-xs font-mono text-slate-500 truncate mt-0.5">
+                    {drawerDraft.email}
+                  </p>
+                  <div className="flex items-center gap-3 mt-1.5 text-[11px] text-slate-500 tabular-nums">
+                    <span>ID #{drawerDraft.id}</span>
+                    <span>·</span>
+                    <span>Joined {formatDateShort(activeUserForDrawer.createdAt)}</span>
+                    <span>·</span>
+                    <span
+                      className={
+                        drawerDraft.isSuspended
+                          ? "text-rose-700 font-semibold"
+                          : "text-emerald-700 font-semibold"
+                      }
+                    >
+                      {drawerDraft.isSuspended ? "Suspended" : "Active"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeUserDrawer}
+                aria-label="Close user drawer"
+                className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded-lg transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Drawer Internal Tabs */}
+            <div className="px-6 pt-3 border-b border-slate-200 flex items-center gap-5 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setDrawerTab("PROFILE")}
+                className={`pb-3 border-b-2 transition-colors ${
+                  drawerTab === "PROFILE"
+                    ? "border-indigo-600 text-indigo-700"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                Profile &amp; Photo
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerTab("VERIFICATION")}
+                className={`pb-3 border-b-2 transition-colors ${
+                  drawerTab === "VERIFICATION"
+                    ? "border-indigo-600 text-indigo-700"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                Verification &amp; Sitter
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerTab("ACTIVITY")}
+                className={`pb-3 border-b-2 transition-colors tabular-nums ${
+                  drawerTab === "ACTIVITY"
+                    ? "border-indigo-600 text-indigo-700"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                Pets &amp; Bookings
+                {drawerDetail && (
+                  <span className="ml-1.5 text-slate-400">
+                    ({drawerDetail.stats.petsCount + drawerDetail.stats.bookingsCount})
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Drawer Scrollable Content */}
+            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+              {/* TAB A: PROFILE & PHOTO EDITOR */}
+              {drawerTab === "PROFILE" && (
+                <form id="drawer-user-edit-form" onSubmit={handleSaveDrawerProfile} className="space-y-5">
+                  {/* Profile Picture Section (Upload File OR Paste URL OR Remove) */}
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                        <Camera className="w-4 h-4 text-indigo-600" />
+                        Profile Picture
+                      </div>
+                      {drawerDraft.profilePicture && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDrawerDraft((prev) => (prev ? { ...prev, profilePicture: "" } : prev));
+                            setPhotoUrlInput("");
+                          }}
+                          className="text-[11px] font-semibold text-rose-600 hover:underline"
+                        >
+                          Remove Photo
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                      <input
+                        ref={drawerFileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleDrawerFileChange}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingPhoto}
+                        onClick={() => drawerFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shrink-0"
+                      >
+                        {uploadingPhoto ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5 text-indigo-600" />
+                        )}
+                        Upload Image File
+                      </button>
+
+                      <div className="flex items-center gap-1.5 w-full">
+                        <div className="relative flex-1">
+                          <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="url"
+                            value={photoUrlInput}
+                            onChange={(e) => setPhotoUrlInput(e.target.value)}
+                            placeholder="Or paste image URL (https://...)"
+                            className="w-full pl-8 pr-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleApplyPhotoUrl}
+                          className="px-3 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg shrink-0"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Identity Fields */}
+                  <div className="space-y-3">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Identity &amp; Contact
+                    </h3>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Display Name
+                      </label>
+                      <input
+                        type="text"
+                        value={drawerDraft.name}
+                        onChange={(e) =>
+                          setDrawerDraft((prev) => (prev ? { ...prev, name: e.target.value } : prev))
+                        }
+                        placeholder="Full display name"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          First Name
+                        </label>
+                        <input
+                          type="text"
+                          value={drawerDraft.firstName}
+                          onChange={(e) =>
+                            setDrawerDraft((prev) =>
+                              prev ? { ...prev, firstName: e.target.value } : prev
+                            )
+                          }
+                          className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Middle Name
+                        </label>
+                        <input
+                          type="text"
+                          value={drawerDraft.middleName}
+                          onChange={(e) =>
+                            setDrawerDraft((prev) =>
+                              prev ? { ...prev, middleName: e.target.value } : prev
+                            )
+                          }
+                          className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Last Name
+                        </label>
+                        <input
+                          type="text"
+                          value={drawerDraft.lastName}
+                          onChange={(e) =>
+                            setDrawerDraft((prev) =>
+                              prev ? { ...prev, lastName: e.target.value } : prev
+                            )
+                          }
+                          className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Email Address
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="email"
+                          required
+                          value={drawerDraft.email}
+                          onChange={(e) =>
+                            setDrawerDraft((prev) => (prev ? { ...prev, email: e.target.value } : prev))
+                          }
+                          className="w-full pl-9 pr-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2.5">
+                      <div className="col-span-4">
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Code
+                        </label>
+                        <select
+                          value={drawerDraft.countryCode}
+                          onChange={(e) =>
+                            setDrawerDraft((prev) =>
+                              prev ? { ...prev, countryCode: e.target.value } : prev
+                            )
+                          }
+                          className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        >
+                          {COUNTRY_CODES.map((cc) => (
+                            <option key={cc} value={cc}>
+                              {cc}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="col-span-8">
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Phone Number
+                        </label>
+                        <input
+                          type="tel"
+                          value={drawerDraft.phone}
+                          onChange={(e) =>
+                            setDrawerDraft((prev) => (prev ? { ...prev, phone: e.target.value } : prev))
+                          }
+                          placeholder="917 123 4567"
+                          className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Role & Account Standing */}
+                  <div className="space-y-3 pt-4 border-t border-slate-200">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Role &amp; Account Standing
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Account Role
+                        </label>
+                        <select
+                          value={drawerDraft.role}
+                          onChange={(e) =>
+                            setDrawerDraft((prev) =>
+                              prev ? { ...prev, role: e.target.value as UserRole } : prev
+                            )
+                          }
+                          className="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        >
+                          <option value="PET_OWNER">Pet Owner</option>
+                          <option value="PET_SITTER">Pet Sitter</option>
+                          <option value="ADMIN">Admin</option>
+                        </select>
+                      </div>
+                      <div className="flex flex-col justify-end">
+                        <label className="flex items-center gap-2.5 px-3 py-2 border border-slate-200 rounded-lg bg-slate-50 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={drawerDraft.isVerified}
+                            onChange={(e) =>
+                              setDrawerDraft((prev) =>
+                                prev ? { ...prev, isVerified: e.target.checked } : prev
+                              )
+                            }
+                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                          />
+                          <span className="text-xs font-semibold text-slate-800">
+                            Account Verified
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-2.5 px-3 py-2.5 border border-slate-200 rounded-lg bg-slate-50 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={drawerDraft.isSuspended}
+                          onChange={(e) =>
+                            setDrawerDraft((prev) =>
+                              prev ? { ...prev, isSuspended: e.target.checked } : prev
+                            )
+                          }
+                          className="rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+                        />
+                        <span className="text-xs font-semibold text-slate-800">
+                          Account Suspended (Restricts Access)
+                        </span>
+                      </label>
+                      {drawerDraft.isSuspended && (
+                        <textarea
+                          rows={2}
+                          value={drawerDraft.suspensionReason}
+                          onChange={(e) =>
+                            setDrawerDraft((prev) =>
+                              prev ? { ...prev, suspensionReason: e.target.value } : prev
+                            )
+                          }
+                          placeholder="Reason shown to the user..."
+                          className="w-full px-3 py-2 text-xs border border-rose-300 bg-rose-50/40 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500"
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quick Account Security Controls */}
+                  <div className="space-y-2.5 pt-4 border-t border-slate-200">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Security Actions
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasswordModalUser(activeUserForDrawer);
+                          setNewPasswordInput("");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                      >
+                        <Key className="w-3.5 h-3.5" />
+                        Reset Password
+                      </button>
+                      {!isDrawerSelf && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteModalUser(activeUserForDrawer)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete Account
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {/* TAB B: VERIFICATION & SITTER PROFILE */}
+              {drawerTab === "VERIFICATION" && (
+                <div className="space-y-5">
+                  {loadingDetail ? (
+                    <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
+                      <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                      Loading verification &amp; sitter records...
+                    </div>
+                  ) : (
+                    <>
+                      {/* KYC Verification Card */}
+                      <div className="border border-slate-200 rounded-xl p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                            Identity &amp; KYC Verification
+                          </h3>
+                          {drawerDetail?.kycSubmission ? (
+                            <span
+                              className={`text-xs font-bold ${
+                                drawerDetail.kycSubmission.status === "APPROVED"
+                                  ? "text-emerald-700"
+                                  : drawerDetail.kycSubmission.status === "REJECTED"
+                                  ? "text-rose-700"
+                                  : "text-amber-700"
+                              }`}
+                            >
+                              {drawerDetail.kycSubmission.status}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">No KYC submitted</span>
+                          )}
+                        </div>
+
+                        {drawerDetail?.kycSubmission ? (
+                          <div className="space-y-3 text-xs">
+                            <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-100">
+                              <div>
+                                <div className="text-[11px] text-slate-500">Legal Name</div>
+                                <div className="font-semibold text-slate-900">
+                                  {drawerDetail.kycSubmission.legalName || "—"}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-slate-500">Location</div>
+                                <div className="font-semibold text-slate-900">
+                                  {[drawerDetail.kycSubmission.city, drawerDetail.kycSubmission.province]
+                                    .filter(Boolean)
+                                    .join(", ") || "—"}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-slate-500">Government ID</div>
+                                <div className="font-semibold text-slate-900">
+                                  {drawerDetail.kycSubmission.idType}
+                                </div>
+                                <div className="font-mono text-slate-600">
+                                  {drawerDetail.kycSubmission.idNumber}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-slate-500">Disbursement Bank</div>
+                                <div className="font-semibold text-slate-900">
+                                  {drawerDetail.kycSubmission.bankName || "—"}
+                                </div>
+                                <div className="font-mono text-slate-600">
+                                  {drawerDetail.kycSubmission.bankAccountNumber || "—"}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {drawerDetail.kycSubmission.idFrontUrl && (
+                                <a
+                                  href={drawerDetail.kycSubmission.idFrontUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg"
+                                >
+                                  ID Front <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                              {drawerDetail.kycSubmission.selfieWithIdUrl && (
+                                <a
+                                  href={drawerDetail.kycSubmission.selfieWithIdUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg"
+                                >
+                                  Selfie w/ ID <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                              {drawerDetail.kycSubmission.status !== "APPROVED" && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleKycStatusChange(drawerDetail.kycSubmission!.id, "APPROVED")
+                                  }
+                                  className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  Approve KYC
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500">
+                            This user has not submitted a sitter KYC verification package.
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Sitter Profile Summary Card */}
+                      <div className="border border-slate-200 rounded-xl p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                            Sitter Caregiver Profile
+                          </h3>
+                          {drawerDetail?.sitterProfile && (
+                            <span className="text-xs font-semibold text-indigo-700">
+                              Tier: {drawerDetail.sitterProfile.sitterTier}
+                            </span>
+                          )}
+                        </div>
+
+                        {drawerDetail?.sitterProfile ? (
+                          <div className="space-y-3 text-xs">
+                            <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 p-3 rounded-lg border border-slate-100 tabular-nums">
+                              <div>
+                                <div className="text-[11px] text-slate-500">Rating</div>
+                                <div className="font-bold text-slate-900 flex items-center justify-center gap-1 mt-0.5">
+                                  <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                                  {drawerDetail.sitterProfile.rating ?? "New"}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-slate-500">Service Radius</div>
+                                <div className="font-bold text-slate-900 mt-0.5">
+                                  {drawerDetail.sitterProfile.serviceRadiusMiles} mi
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-slate-500">Max Pets</div>
+                                <div className="font-bold text-slate-900 mt-0.5">
+                                  {drawerDetail.sitterProfile.maxPetsPerBooking}
+                                </div>
+                              </div>
+                            </div>
+                            {drawerDetail.sitterProfile.bio && (
+                              <div>
+                                <div className="text-[11px] font-semibold text-slate-500 mb-0.5">
+                                  Bio
+                                </div>
+                                <p className="text-slate-700 leading-relaxed">
+                                  {drawerDetail.sitterProfile.bio}
+                                </p>
+                              </div>
+                            )}
+                            {drawerDetail.sitterProfile.experienceDetails && (
+                              <div>
+                                <div className="text-[11px] font-semibold text-slate-500 mb-0.5">
+                                  Experience
+                                </div>
+                                <p className="text-slate-700 leading-relaxed">
+                                  {drawerDetail.sitterProfile.experienceDetails}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500">
+                            No caregiver sitter profile associated with this account.
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* TAB C: PETS & BOOKING HISTORY */}
+              {drawerTab === "ACTIVITY" && (
+                <div className="space-y-6">
+                  {loadingDetail ? (
+                    <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
+                      <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                      Loading registered pets &amp; bookings...
+                    </div>
+                  ) : (
+                    <>
+                      {/* Registered Pets */}
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                            <PawPrint className="w-3.5 h-3.5 text-indigo-600" />
+                            Registered Pets ({drawerDetail?.pets.length ?? 0})
+                          </h3>
+                        </div>
+
+                        {!drawerDetail || drawerDetail.pets.length === 0 ? (
+                          <div className="p-5 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                            No pets registered under this account yet.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                            {drawerDetail.pets.map((pet) => (
+                              <div key={pet.id} className="p-3.5 flex items-center gap-3 bg-white">
+                                <UserAvatar
+                                  src={pet.photoUrl}
+                                  name={pet.name}
+                                  size="md"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-sm font-semibold text-slate-900 truncate">
+                                    {pet.name}
+                                  </div>
+                                  <div className="text-xs text-slate-500">
+                                    {[
+                                      pet.type,
+                                      pet.breed,
+                                      pet.age !== null ? `${pet.age} yr${pet.age === 1 ? "" : "s"}` : null,
+                                      pet.weight !== null ? `${pet.weight} kg` : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Recent Bookings */}
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                            Recent Bookings ({drawerDetail?.bookings.length ?? 0})
+                          </h3>
+                          {drawerDetail && (
+                            <span className="text-[11px] text-slate-500 tabular-nums">
+                              {drawerDetail.stats.completedBookingsCount} completed
+                            </span>
+                          )}
+                        </div>
+
+                        {!drawerDetail || drawerDetail.bookings.length === 0 ? (
+                          <div className="p-5 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                            No booking history found for this account.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                            {drawerDetail.bookings.map((b) => (
+                              <div key={b.id} className="p-3.5 bg-white space-y-1">
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="font-semibold text-slate-900 tabular-nums">
+                                    Booking #{b.id} ·{" "}
+                                    <span className="text-slate-600 font-medium">
+                                      as {b.roleInBooking === "SITTER" ? "Sitter" : "Owner"}
+                                    </span>
+                                  </span>
+                                  <span className="font-bold text-slate-900 tabular-nums">
+                                    {formatPhpFromCents(b.totalAmountCents)}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                                  <span>
+                                    With <strong className="text-slate-700">{b.counterpartName}</strong> ·{" "}
+                                    {formatDateShort(b.startTime)} – {formatDateShort(b.endTime)}
+                                  </span>
+                                  <span
+                                    className={`font-semibold ${
+                                      b.status === "COMPLETED"
+                                        ? "text-emerald-700"
+                                        : b.status === "CANCELLED"
+                                        ? "text-rose-700"
+                                        : "text-indigo-700"
+                                    }`}
+                                  >
+                                    {b.status}
+                                  </span>
+                                </div>
+                                {b.locationAddress && (
+                                  <div className="text-[11px] text-slate-400 flex items-center gap-1 truncate">
+                                    <MapPin className="w-3 h-3 shrink-0" />
+                                    {b.locationAddress}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Sticky Drawer Footer (Visible on Profile tab) */}
+            {drawerTab === "PROFILE" && (
+              <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={closeUserDrawer}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  form="drawer-user-edit-form"
+                  disabled={savingDrawer}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors"
+                >
+                  {savingDrawer ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5" />
+                      Save Changes
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* CREATE USER MODAL (NO CUSTOM ROLE, OPTIONAL PHOTO UPLOAD/URL)     */}
+      {/* ================================================================= */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border border-slate-100 animate-in fade-in">
-            <h2 className="text-xl font-black text-slate-900 mb-1">Create Manual User (Sign Up Aligned)</h2>
-            <p className="text-xs text-slate-500 mb-5">
-              Provision a verified account directly into the database. Fully aligned with sign-up standards.
-            </p>
-            <form onSubmit={handleCreateUser} className="space-y-4">
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full border border-slate-200 shadow-xl space-y-5 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Full Name *</label>
+                <h2 className="text-lg font-bold text-slate-900">Create User Account</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Provision a new Pet Owner, Pet Sitter, or Admin account directly.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateUser} className="space-y-4">
+              {/* Optional Avatar Preview & Upload */}
+              <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <UserAvatar
+                  src={newUser.profilePicture}
+                  name={newUser.name}
+                  email={newUser.email}
+                  size="md"
+                />
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={createFileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleCreatePhotoUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => createFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+                    >
+                      <Upload className="w-3 h-3 text-indigo-600" />
+                      Upload Photo
+                    </button>
+                    {newUser.profilePicture && (
+                      <button
+                        type="button"
+                        onClick={() => setNewUser((prev) => ({ ...prev, profilePicture: "" }))}
+                        className="text-[11px] font-semibold text-rose-600 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="url"
+                    value={newUser.profilePicture.startsWith("data:") ? "" : newUser.profilePicture}
+                    onChange={(e) => setNewUser((prev) => ({ ...prev, profilePicture: e.target.value }))}
+                    placeholder="Or paste photo URL (optional)"
+                    className="w-full px-2.5 py-1 text-[11px] bg-white border border-slate-200 rounded-md"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Full Name *
+                </label>
                 <input
                   required
                   type="text"
                   value={newUser.name}
                   onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
-                  placeholder="e.g. Sitter Two"
-                  className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-slate-900 focus:outline-none"
+                  placeholder="e.g., Maria Santos"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
+
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Email Address *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Email Address *
+                </label>
                 <input
                   required
                   type="email"
                   value={newUser.email}
                   onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
-                  placeholder="sitter2@yahoo.com"
-                  className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-slate-900 focus:outline-none"
+                  placeholder="maria@example.com"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
+
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider">Password *</label>
+                  <label className="text-xs font-semibold text-slate-700">Password *</label>
                   <button
                     type="button"
-                    onClick={() => setNewUser({ ...newUser, password: generateStrongPassword(12) })}
-                    className="text-[11px] font-bold text-teal-700 hover:text-teal-800 cursor-pointer"
+                    onClick={() =>
+                      setNewUser({ ...newUser, password: generateStrongPassword(12) })
+                    }
+                    className="text-[11px] font-semibold text-indigo-600 hover:underline"
                   >
                     Generate Strong Password
                   </button>
@@ -903,64 +2208,69 @@ export function AdminUsersPage() {
                   autoComplete="new-password"
                   value={newUser.password}
                   onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
-                  placeholder="At least 8 characters"
-                  className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                />
-                <span className="text-[10px] text-slate-400 mt-1 block">Minimum 8 characters required for new accounts.</span>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Mobile Phone (Optional)</label>
-                <input
-                  type="tel"
-                  value={newUser.phone}
-                  onChange={(e) => setNewUser({ ...newUser, phone: e.target.value })}
-                  placeholder="0917 123 4567"
-                  className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-slate-900 focus:outline-none"
+                  placeholder="Minimum 8 characters"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Base Role</label>
+
+              <div className="grid grid-cols-12 gap-2.5">
+                <div className="col-span-4">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Code</label>
                   <select
-                    value={newUser.role}
-                    onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
-                    className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:ring-2 focus:ring-slate-900 focus:outline-none"
+                    value={newUser.countryCode}
+                    onChange={(e) => setNewUser({ ...newUser, countryCode: e.target.value })}
+                    className="w-full px-2 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
                   >
-                    <option value="PET_OWNER">PET OWNER</option>
-                    <option value="PET_SITTER">PET SITTER</option>
-                    <option value="ADMIN">ADMIN</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Custom Role</label>
-                  <select
-                    value={newUser.customRoleId}
-                    onChange={(e) => setNewUser({ ...newUser, customRoleId: e.target.value })}
-                    className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                  >
-                    <option value="">-- None --</option>
-                    {customRoles.map((cr) => (
-                      <option key={cr.id} value={cr.id}>
-                        {cr.name}
+                    {COUNTRY_CODES.map((cc) => (
+                      <option key={cc} value={cc}>
+                        {cc}
                       </option>
                     ))}
                   </select>
                 </div>
+                <div className="col-span-8">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Mobile Phone (Optional)
+                  </label>
+                  <input
+                    type="tel"
+                    value={newUser.phone}
+                    onChange={(e) => setNewUser({ ...newUser, phone: e.target.value })}
+                    placeholder="917 123 4567"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Account Role
+                </label>
+                <select
+                  value={newUser.role}
+                  onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })}
+                  className="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="PET_OWNER">Pet Owner</option>
+                  <option value="PET_SITTER">Pet Sitter</option>
+                  <option value="ADMIN">Admin</option>
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-900"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow transition-all disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg"
                 >
-                  {creating ? "Creating..." : "Create & Provision Account"}
+                  {creating ? "Creating..." : "Create Account"}
                 </button>
               </div>
             </form>
@@ -968,22 +2278,44 @@ export function AdminUsersPage() {
         </div>
       )}
 
-      {/* Password Reset Modal for Admin & User Profile */}
+      {/* ================================================================= */}
+      {/* RESET PASSWORD MODAL                                              */}
+      {/* ================================================================= */}
       {passwordModalUser && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border border-slate-100 animate-in fade-in">
-            <div className="w-10 h-10 bg-slate-100 text-slate-800 rounded-xl flex items-center justify-center mb-3">
-              <Key className="w-5 h-5" />
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full border border-slate-200 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                  <Key className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Reset Password</h2>
+                  <p className="text-xs text-slate-500 font-mono">{passwordModalUser.email}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordModalUser(null)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <h2 className="text-xl font-black text-slate-900 mb-1">Reset Password</h2>
-            <p className="text-xs text-slate-500 mb-4">
-              Set a new password for <span className="font-bold text-slate-800">{passwordModalUser.email}</span> ({passwordModalUser.role}).
-            </p>
             <form onSubmit={handleAdminResetPassword} className="space-y-4">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">New Password *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-slate-700">New Password *</label>
+                  <button
+                    type="button"
+                    onClick={() => setNewPasswordInput(generateStrongPassword(12))}
+                    className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                  >
+                    Generate Strong Password
+                  </button>
+                </div>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     required
                     minLength={8}
@@ -991,34 +2323,23 @@ export function AdminUsersPage() {
                     autoComplete="new-password"
                     value={newPasswordInput}
                     onChange={(e) => setNewPasswordInput(e.target.value)}
-                    placeholder="Enter new password (min 8 characters)"
-                    className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
+                    placeholder="Minimum 8 characters"
+                    className="w-full pl-9 pr-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
-                <div className="flex items-center justify-between mt-2">
-                  <span className="text-[10px] text-slate-400">Minimum 8 characters required.</span>
-                  <button
-                    type="button"
-                    onClick={() => setNewPasswordInput(generateStrongPassword(12))}
-                    className="px-2.5 py-1 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer"
-                  >
-                    Generate Strong Password
-                  </button>
-                </div>
               </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setPasswordModalUser(null)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-900"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={resettingPassword}
-                  className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow transition-all disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg"
                 >
                   {resettingPassword ? "Saving..." : "Update Password"}
                 </button>
@@ -1028,53 +2349,58 @@ export function AdminUsersPage() {
         </div>
       )}
 
-      {/* User Suspension Prompt Modal */}
+      {/* ================================================================= */}
+      {/* SUSPEND ACCOUNT MODAL                                             */}
+      {/* ================================================================= */}
       {suspendModalUser && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border border-slate-100 animate-in fade-in">
-            <div className="w-10 h-10 bg-red-100 text-red-600 rounded-xl flex items-center justify-center mb-3">
-              <Ban className="w-5 h-5" />
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full border border-slate-200 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+                  <Ban className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Suspend Account</h2>
+                  <p className="text-xs text-slate-500 font-mono">{suspendModalUser.email}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSuspendModalUser(null)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <h2 className="text-xl font-black text-slate-900 mb-1">
-              {suspendModalUser.isSuspended ? "Update Suspension Reason" : "Suspend User Account"}
-            </h2>
-            <p className="text-xs text-slate-500 mb-4">
-              Enter the prompt reason for suspending <span className="font-bold text-slate-800">{suspendModalUser.email}</span>.
-              This message will be displayed to the user in real-time across their session.
-            </p>
             <form onSubmit={handleConfirmSuspend} className="space-y-4">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                  Suspension Reason (Prompt Message) *
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Suspension Reason *
                 </label>
                 <textarea
                   required
                   rows={3}
                   value={suspendReasonInput}
                   onChange={(e) => setSuspendReasonInput(e.target.value)}
-                  placeholder="e.g. Identity verification discrepancy detected; multiple failed caregiver background checks."
-                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
+                  placeholder="Enter reason displayed to this user..."
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500"
                 />
               </div>
-
-              <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-[11px] text-red-800 leading-relaxed">
-                ⚠️ While suspended, the user will be blocked from creating bookings, receiving payouts, or accepting jobs, and will see this reason immediately.
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setSuspendModalUser(null)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-900"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={suspending}
-                  className="px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl shadow transition-all disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded-lg"
                 >
-                  {suspending ? "Applying..." : "Confirm & Dispatch Suspension"}
+                  {suspending ? "Suspending..." : "Confirm Suspension"}
                 </button>
               </div>
             </form>
@@ -1082,284 +2408,118 @@ export function AdminUsersPage() {
         </div>
       )}
 
-      {/* Manual Edit User Modal (Admin Complete User Edit) */}
-      {editModalUser && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div className="bg-white rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border border-slate-100 animate-in fade-in my-8">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 bg-blue-50 text-blue-700 rounded-xl flex items-center justify-center">
-                  <Edit className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-black text-slate-900">Edit User Details</h2>
-                  <p className="text-xs text-slate-500">ID #{editModalUser.id} • {editModalUser.email}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditModalUser(null)}
-                className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEditUser} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                    Full Name
-                  </label>
-                  <input
-                    type="text"
-                    value={editModalUser.name}
-                    onChange={(e) => setEditModalUser({ ...editModalUser, name: e.target.value })}
-                    placeholder="User's full name"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                    Phone Number
-                  </label>
-                  <input
-                    type="text"
-                    value={editModalUser.phone}
-                    onChange={(e) => setEditModalUser({ ...editModalUser, phone: e.target.value })}
-                    placeholder="+63 912 345 6789"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                  Email Address *
-                </label>
-                <input
-                  required
-                  type="email"
-                  value={editModalUser.email}
-                  onChange={(e) => setEditModalUser({ ...editModalUser, email: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                    Platform Role *
-                  </label>
-                  <select
-                    value={editModalUser.role}
-                    onChange={(e) => setEditModalUser({ ...editModalUser, role: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                  >
-                    <option value="PET_OWNER">PET OWNER</option>
-                    <option value="PET_SITTER">PET SITTER</option>
-                    <option value="ADMIN">ADMIN</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                    Custom Role
-                  </label>
-                  <select
-                    value={editModalUser.customRoleId || ""}
-                    onChange={(e) => setEditModalUser({ ...editModalUser, customRoleId: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                  >
-                    <option value="">-- No Custom Role --</option>
-                    {customRoles.map((cr) => (
-                      <option key={cr.id} value={cr.id}>
-                        {cr.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Status checkboxes */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editModalUser.isVerified}
-                    onChange={(e) => setEditModalUser({ ...editModalUser, isVerified: e.target.checked })}
-                    className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
-                  />
-                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1">
-                    <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-                    Verified User / Sitter Status
-                  </span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editModalUser.isSuspended}
-                    onChange={(e) => setEditModalUser({ ...editModalUser, isSuspended: e.target.checked })}
-                    className="w-4 h-4 rounded text-red-600 focus:ring-red-500"
-                  />
-                  <span className="text-xs font-bold text-red-700 flex items-center gap-1">
-                    <Ban className="w-3.5 h-3.5 text-red-600" />
-                    Suspend User Account
-                  </span>
-                </label>
-
-                {editModalUser.isSuspended && (
-                  <div className="pt-2">
-                    <label className="block text-[11px] font-bold text-red-700 uppercase tracking-wider mb-1">
-                      Suspension Reason
-                    </label>
-                    <input
-                      type="text"
-                      value={editModalUser.suspensionReason}
-                      onChange={(e) => setEditModalUser({ ...editModalUser, suspensionReason: e.target.value })}
-                      placeholder="Reason for suspension..."
-                      className="w-full px-3 py-1.5 bg-white border border-red-200 rounded-lg text-xs font-medium text-red-900 focus:ring-2 focus:ring-red-600 focus:outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Reset Password Optional */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                  Change Password (Leave blank to keep unchanged)
-                </label>
-                <div className="relative">
-                  <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={editModalUser.newPassword || ""}
-                    onChange={(e) => setEditModalUser({ ...editModalUser, newPassword: e.target.value })}
-                    placeholder="Enter new password to override"
-                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = users.find(u => u.id === editModalUser.id) || editModalUser;
-                    setDeleteModalUser(target);
-                  }}
-                  className="px-3.5 py-2 text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors flex items-center gap-1.5"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Delete User Permanently
-                </button>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditModalUser(null)}
-                    className="px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-900"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingEdit}
-                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all disabled:opacity-50 flex items-center gap-1.5"
-                  >
-                    <Check className="w-4 h-4" />
-                    {savingEdit ? "Saving..." : "Save All Information"}
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Permanent Delete User Confirmation Modal */}
-      {deleteModalUser && (
-        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border border-red-100">
-            <div className="w-12 h-12 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center mb-4">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-
-            <h2 className="text-xl font-black text-slate-900 mb-1">
-              Permanently Delete User & All Data?
-            </h2>
-            <p className="text-xs text-slate-500 mb-4">
-              This action is <span className="font-bold text-red-600">irreversible</span>. It will completely purge this user record and all associated records from the PostgreSQL database and Firebase Auth.
+      {/* ================================================================= */}
+      {/* UNSUSPEND CONFIRMATION MODAL (REPLACES window.confirm)            */}
+      {/* ================================================================= */}
+      {unsuspendModalUser && (
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full border border-slate-200 shadow-xl space-y-4">
+            <h2 className="text-base font-bold text-slate-900">Lift Account Suspension?</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Restore full active access for{" "}
+              <strong className="text-slate-900">
+                {unsuspendModalUser.name || unsuspendModalUser.email}
+              </strong>
+              ?
             </p>
-
-            {/* Target Account Summary Card */}
-            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 mb-4 space-y-2">
-              <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-200">
-                <span className="text-slate-500 font-semibold">User Account:</span>
-                <span className="font-bold text-slate-900">{deleteModalUser.name || "Unnamed User"}</span>
-              </div>
-              <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-200">
-                <span className="text-slate-500 font-semibold">Email Address:</span>
-                <span className="font-mono font-bold text-slate-800">{deleteModalUser.email}</span>
-              </div>
-              <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-200">
-                <span className="text-slate-500 font-semibold">Account Role:</span>
-                <span className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-black ${
-                  deleteModalUser.role === 'ADMIN' ? 'bg-purple-100 text-purple-800' :
-                  deleteModalUser.role === 'PET_SITTER' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
-                }`}>
-                  {deleteModalUser.role}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500 font-semibold">Database User ID:</span>
-                <span className="font-mono text-slate-600">#{deleteModalUser.id}</span>
-              </div>
-            </div>
-
-            {/* Cascade Purge Details */}
-            <div className="p-3 bg-red-50/80 border border-red-200 rounded-xl text-[11px] text-red-800 space-y-1.5 mb-5 leading-relaxed">
-              <div className="font-bold text-red-900 flex items-center gap-1">
-                <AlertCircle className="w-3.5 h-3.5 text-red-700" />
-                The following linked items will be completely erased:
-              </div>
-              <ul className="list-disc list-inside space-y-0.5 text-red-700 pl-1">
-                {deleteModalUser.role === "PET_SITTER" && (
-                  <>
-                    <li>Sitter profile, bio, photo gallery & routine specs</li>
-                    <li>Configured rates, modality pricing cards & weekly availability schedules</li>
-                    <li>KYC submissions & disbursement bank accounts</li>
-                  </>
-                )}
-                {deleteModalUser.role === "PET_OWNER" && (
-                  <>
-                    <li>All registered pet profiles, medical requirements & feeding rules</li>
-                    <li>Veterinary authorization forms & clinic emergency records</li>
-                  </>
-                )}
-                <li>All past and active booking contracts & escrow records</li>
-                <li>Visit check-in cards, care activity logs & direct messages</li>
-                <li>Firebase Authentication login credentials & active sessions</li>
-              </ul>
-            </div>
-
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
               <button
                 type="button"
-                onClick={() => setDeleteModalUser(null)}
-                disabled={deletingUser}
-                className="px-4 py-2.5 text-xs font-bold text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition-colors"
+                onClick={() => setUnsuspendModalUser(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={handlePermanentDeleteUser}
-                disabled={deletingUser}
-                className="px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl shadow-md transition-all disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+                disabled={unsuspending}
+                onClick={handleConfirmUnsuspend}
+                className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg"
               >
-                <Trash2 className="w-4 h-4" />
-                {deletingUser ? "Deleting from Database..." : "Permanently Delete User"}
+                {unsuspending ? "Restoring..." : "Restore Account"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* KYC REJECTION REASON MODAL (REPLACES window.prompt)               */}
+      {/* ================================================================= */}
+      {kycRejectTarget && (
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full border border-slate-200 shadow-xl space-y-4">
+            <h2 className="text-base font-bold text-slate-900">Reject Sitter KYC</h2>
+            <p className="text-xs text-slate-600">
+              Provide a clear reason for rejecting{" "}
+              <strong className="text-slate-900">{kycRejectTarget.name}</strong>&apos;s verification submission.
+            </p>
+            <form onSubmit={handleConfirmKycReject} className="space-y-4">
+              <textarea
+                required
+                rows={3}
+                value={kycRejectReason}
+                onChange={(e) => setKycRejectReason(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500"
+              />
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setKycRejectTarget(null)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingKycReject}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded-lg"
+                >
+                  {submittingKycReject ? "Submitting..." : "Confirm Rejection"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* PERMANENT DELETE ACCOUNT MODAL                                    */}
+      {/* ================================================================= */}
+      {deleteModalUser && (
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full border border-rose-200 shadow-xl space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Permanently Delete Account</h2>
+                <p className="text-xs text-slate-500 font-mono">{deleteModalUser.email}</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              This action permanently deletes{" "}
+              <strong className="text-slate-900">
+                {deleteModalUser.name || deleteModalUser.email}
+              </strong>{" "}
+              and associated records from the database. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setDeleteModalUser(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={handlePermanentDeleteUser}
+                className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded-lg"
+              >
+                {deletingUser ? "Deleting..." : "Delete Permanently"}
               </button>
             </div>
           </div>
