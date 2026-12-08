@@ -1,39 +1,14 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Outlet, Link, useLocation } from "react-router";
 import {
   ShieldCheck,
-  Settings,
-  ScrollText,
-  Users,
-  Key,
   ShieldAlert,
   LogIn,
   Sparkles,
-  CheckCircle2,
-  DollarSign,
-  Bell,
-  Radar,
-  Coffee,
-  Bot,
   Menu,
   X,
-  Server,
-  Zap,
-  Lock,
-  Share2,
-  Smartphone,
-  FlaskConical,
-  Activity,
-  Wallet,
-  Database,
-  Tag,
-  Search,
   PanelLeftClose,
   PanelLeftOpen,
-  Cpu,
-  MessageSquare,
-  TrendingUp,
-  FileCode2,
   SlidersHorizontal,
   GripVertical,
   ChevronUp,
@@ -44,57 +19,24 @@ import {
   Check,
   RotateCcw,
   Save,
-  Newspaper,
-  Mail,
+  Pin,
+  PinOff,
+  Flame,
+  LayoutGrid,
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useAuth } from "../lib/AuthContext";
-import { useToast } from "./ToastContext";
+import { useAdminNav } from "../lib/AdminNavContext";
+import { getAdminNavIcon } from "../lib/adminNavIcons";
 import {
   type AdminSidebarConfig,
-  type AdminSidebarIconKey,
   type ResolvedAdminNavGroup,
   type ResolvedAdminNavItem,
-  getDefaultAdminSidebarConfig,
   resolveAdminNavGroups,
   sanitizeAdminSidebarConfig,
 } from "../lib/adminSidebarConfig";
 
-const SIDEBAR_CACHE_KEY = "pawshield_admin_sidebar_config_v1";
-
 const AdminLayoutNestingContext = createContext(false);
-
-const ICON_MAP: Record<AdminSidebarIconKey, React.ComponentType<{ className?: string }>> = {
-  MessageSquare,
-  Users,
-  Radar,
-  CheckCircle2,
-  Coffee,
-  TrendingUp,
-  Wallet,
-  Lock,
-  Tag,
-  Share2,
-  Activity,
-  Search,
-  DollarSign,
-  Settings,
-  Sparkles,
-  Key,
-  FileCode2,
-  ShieldCheck,
-  Cpu,
-  Bot,
-  Smartphone,
-  FlaskConical,
-  Zap,
-  Database,
-  Server,
-  Bell,
-  ScrollText,
-  Newspaper,
-  Mail,
-};
 
 interface AdminLayoutProps {
   children?: React.ReactNode;
@@ -104,24 +46,6 @@ interface AdminLayoutProps {
 type DragPayload =
   | { type: "group"; groupId: string }
   | { type: "item"; itemId: string; fromGroupId: string };
-
-function readCachedSidebarConfig(): AdminSidebarConfig {
-  try {
-    const raw = localStorage.getItem(SIDEBAR_CACHE_KEY);
-    if (!raw) return getDefaultAdminSidebarConfig();
-    return sanitizeAdminSidebarConfig(JSON.parse(raw));
-  } catch {
-    return getDefaultAdminSidebarConfig();
-  }
-}
-
-function writeCachedSidebarConfig(config: AdminSidebarConfig) {
-  try {
-    localStorage.setItem(SIDEBAR_CACHE_KEY, JSON.stringify(config));
-  } catch {
-    // ignore storage quota errors
-  }
-}
 
 function reorderList<T>(list: T[], fromIndex: number, toIndex: number): T[] {
   if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= list.length || toIndex >= list.length) {
@@ -148,15 +72,25 @@ export function AdminLayout(props: AdminLayoutProps = {}) {
 function AdminLayoutShell({ children }: AdminLayoutProps = {}) {
   const location = useLocation();
   const { user, dbUser, loading, login, updateMyRole } = useAuth();
-  const { toast } = useToast();
+  const {
+    config: savedConfig,
+    pinnedItems,
+    mostUsedUnpinnedItems,
+    openLauncher,
+    togglePin,
+    movePin,
+    saveFullConfig,
+    resetFullConfig,
+  } = useAdminNav();
 
   const [upgrading, setUpgrading] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  // Saved & draft sidebar customization state
-  const [savedConfig, setSavedConfig] = useState<AdminSidebarConfig>(() => readCachedSidebarConfig());
-  const [draftConfig, setDraftConfig] = useState<AdminSidebarConfig>(() => readCachedSidebarConfig());
+  // Draft sidebar customization state synced from shared AdminNavContext
+  const [draftConfig, setDraftConfig] = useState<AdminSidebarConfig>(() =>
+    sanitizeAdminSidebarConfig(savedConfig)
+  );
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [resettingConfig, setResettingConfig] = useState(false);
@@ -169,47 +103,11 @@ function AdminLayoutShell({ children }: AdminLayoutProps = {}) {
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
 
-  const getAuthToken = useCallback(async (): Promise<string> => {
-    let token = localStorage.getItem("pawshield_token") || "";
-    if (user && typeof user.getIdToken === "function") {
-      try {
-        token = await user.getIdToken();
-      } catch {
-        // fallback to stored token
-      }
-    }
-    return token;
-  }, [user]);
-
-  // Hydrate sidebar config from PostgreSQL once Admin session is ready
   useEffect(() => {
-    if (!user || dbUser?.role !== "ADMIN") return;
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const token = await getAuthToken();
-        if (!token) return;
-        const res = await fetch("/api/v1/admin/sidebar-config", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) return;
-        const json = await res.json();
-        if (!cancelled && json?.config) {
-          const clean = sanitizeAdminSidebarConfig(json.config);
-          setSavedConfig(clean);
-          setDraftConfig((prev) => (isCustomizing ? prev : clean));
-          writeCachedSidebarConfig(clean);
-        }
-      } catch {
-        // keep cached or default layout
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [user, dbUser?.role, getAuthToken]);
+    if (!isCustomizing) {
+      setDraftConfig(sanitizeAdminSidebarConfig(savedConfig));
+    }
+  }, [savedConfig, isCustomizing]);
 
   const activeConfig = isCustomizing ? draftConfig : savedConfig;
   const resolvedGroups: ResolvedAdminNavGroup[] = useMemo(
@@ -383,50 +281,19 @@ function AdminLayoutShell({ children }: AdminLayoutProps = {}) {
     });
   };
 
-  // Save to PostgreSQL
+  // Save to PostgreSQL via shared AdminNavContext
   const handleSaveSidebarConfig = async () => {
     if (savingConfig) return;
     const finalConfig = applyPendingRename(draftConfig);
     setEditingTarget(null);
     setEditingValue("");
     setSavingConfig(true);
-
     try {
-      const token = await getAuthToken();
-      const res = await fetch("/api/v1/admin/sidebar-config", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ config: finalConfig }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        toast({
-          title: "Save Failed",
-          description: json.error || "Could not save your sidebar layout.",
-          type: "error",
-        });
-        return;
+      const persisted = await saveFullConfig(finalConfig);
+      if (persisted) {
+        setDraftConfig(persisted);
+        setIsCustomizing(false);
       }
-
-      const persisted = sanitizeAdminSidebarConfig(json.config || finalConfig);
-      setSavedConfig(persisted);
-      setDraftConfig(persisted);
-      writeCachedSidebarConfig(persisted);
-      setIsCustomizing(false);
-      toast({
-        title: "Sidebar Layout Saved",
-        description: "Your menu order, labels, and visibility preferences are synced across devices.",
-        type: "success",
-      });
-    } catch (err: any) {
-      toast({
-        title: "Network Error",
-        description: err?.message || "Failed to save sidebar layout.",
-        type: "error",
-      });
     } finally {
       setSavingConfig(false);
     }
@@ -438,30 +305,12 @@ function AdminLayoutShell({ children }: AdminLayoutProps = {}) {
     setResettingConfig(true);
     setEditingTarget(null);
     setEditingValue("");
-
     try {
-      const token = await getAuthToken();
-      const res = await fetch("/api/v1/admin/sidebar-config", {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const json = await res.json();
-      const defaults = sanitizeAdminSidebarConfig(json?.config || getDefaultAdminSidebarConfig());
-      setSavedConfig(defaults);
-      setDraftConfig(defaults);
-      writeCachedSidebarConfig(defaults);
-      setIsCustomizing(false);
-      toast({
-        title: "Sidebar Reset to Default",
-        description: "All navigation groups, item names, and visibility were restored.",
-        type: "info",
-      });
-    } catch (err: any) {
-      toast({
-        title: "Reset Failed",
-        description: err?.message || "Could not reset sidebar layout.",
-        type: "error",
-      });
+      const defaults = await resetFullConfig();
+      if (defaults) {
+        setDraftConfig(defaults);
+        setIsCustomizing(false);
+      }
     } finally {
       setResettingConfig(false);
     }
@@ -578,7 +427,7 @@ function AdminLayoutShell({ children }: AdminLayoutProps = {}) {
     itemIdx: number,
     totalInGroup: number
   ) => {
-    const Icon = ICON_MAP[item.iconKey] || ShieldCheck;
+    const Icon = getAdminNavIcon(item.iconKey);
     const isEditingThis = editingTarget?.type === "item" && editingTarget.id === item.id;
     const dropKey = `item:${item.id}`;
     const isDropOver = dragOverTarget === dropKey && dragPayload?.type === "item";
@@ -900,6 +749,16 @@ function AdminLayoutShell({ children }: AdminLayoutProps = {}) {
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
+                onClick={openLauncher}
+                className="p-2 rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                title="All Modules Launcher"
+                aria-label="Open All Modules Launcher"
+              >
+                <LayoutGrid className="w-4 h-4 text-amber-400" />
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   if (!mobileMenuOpen) setMobileMenuOpen(true);
                   if (isCustomizing) cancelCustomizeMode();
@@ -936,56 +795,110 @@ function AdminLayoutShell({ children }: AdminLayoutProps = {}) {
                   {renderEditableGroups()}
                 </>
               ) : (
-                resolvedGroups.map((group) => {
-                  const visibleItems = group.items.filter((i) => !i.isHidden);
-                  if (visibleItems.length === 0) return null;
-                  return (
-                    <div key={group.id} className="space-y-1.5">
-                      <div className="text-[11px] font-semibold text-slate-500 px-2">
-                        {group.displayTitle}
+                <>
+                  {pinnedItems.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-teal-700 px-2 flex items-center gap-1.5">
+                        <Pin className="w-3 h-3" />
+                        <span>Pinned Modules</span>
                       </div>
                       <div className="space-y-1">
-                        {visibleItems.map((item) => {
-                          const Icon = ICON_MAP[item.iconKey] || ShieldCheck;
+                        {pinnedItems.map((item) => {
+                          const Icon = getAdminNavIcon(item.iconKey);
                           const active = location.pathname.startsWith(item.path);
                           return (
-                            <Link
-                              key={item.id}
-                              to={item.path}
-                              onClick={() => setMobileMenuOpen(false)}
-                              className={cn(
-                                "flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors",
-                                active
-                                  ? "bg-slate-900 text-white shadow-sm"
-                                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                              )}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <Icon
-                                  className={cn(
-                                    "w-4 h-4 shrink-0",
-                                    active ? "text-amber-400" : "text-slate-400"
-                                  )}
-                                />
+                            <div key={`m-pin-${item.id}`} className="flex items-center gap-1">
+                              <Link
+                                to={item.path}
+                                onClick={() => setMobileMenuOpen(false)}
+                                className={cn(
+                                  "flex-1 flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors min-w-0",
+                                  active
+                                    ? "bg-slate-900 text-white shadow-sm"
+                                    : "text-slate-700 bg-slate-50 hover:bg-slate-100"
+                                )}
+                              >
+                                <Icon className={cn("w-4 h-4 shrink-0", active ? "text-amber-400" : "text-teal-600")} />
                                 <span className="truncate">{item.displayName}</span>
-                              </div>
-                              {item.badge && (
-                                <span
-                                  className={cn(
-                                    "text-[10px] font-medium whitespace-nowrap shrink-0",
-                                    active ? "text-amber-300" : "text-slate-400"
-                                  )}
-                                >
-                                  {item.badge}
-                                </span>
-                              )}
-                            </Link>
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => togglePin(item.id, false)}
+                                className="p-2 rounded-xl text-slate-400 hover:text-slate-800 cursor-pointer"
+                                title="Unpin"
+                              >
+                                <PinOff className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           );
                         })}
                       </div>
                     </div>
-                  );
-                })
+                  )}
+
+                  {resolvedGroups.map((group) => {
+                    const visibleItems = group.items.filter((i) => !i.isHidden);
+                    if (visibleItems.length === 0) return null;
+                    return (
+                      <div key={group.id} className="space-y-1.5">
+                        <div className="text-[11px] font-semibold text-slate-500 px-2">
+                          {group.displayTitle}
+                        </div>
+                        <div className="space-y-1">
+                          {visibleItems.map((item) => {
+                            const Icon = getAdminNavIcon(item.iconKey);
+                            const active = location.pathname.startsWith(item.path);
+                            return (
+                              <div key={item.id} className="flex items-center gap-1">
+                                <Link
+                                  to={item.path}
+                                  onClick={() => setMobileMenuOpen(false)}
+                                  className={cn(
+                                    "flex-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors min-w-0",
+                                    active
+                                      ? "bg-slate-900 text-white shadow-sm"
+                                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                                  )}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <Icon
+                                      className={cn(
+                                        "w-4 h-4 shrink-0",
+                                        active ? "text-amber-400" : "text-slate-400"
+                                      )}
+                                    />
+                                    <span className="truncate">{item.displayName}</span>
+                                  </div>
+                                  {item.badge && (
+                                    <span
+                                      className={cn(
+                                        "text-[10px] font-medium whitespace-nowrap shrink-0",
+                                        active ? "text-amber-300" : "text-slate-400"
+                                      )}
+                                    >
+                                      {item.badge}
+                                    </span>
+                                  )}
+                                </Link>
+                                <button
+                                  type="button"
+                                  onClick={() => togglePin(item.id)}
+                                  className={cn(
+                                    "p-2 rounded-xl cursor-pointer",
+                                    item.isPinned ? "text-teal-700" : "text-slate-400"
+                                  )}
+                                  title={item.isPinned ? "Unpin module" : "Pin module"}
+                                >
+                                  {item.isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
               )}
             </div>
           )}
@@ -1057,6 +970,29 @@ function AdminLayoutShell({ children }: AdminLayoutProps = {}) {
               </div>
             </div>
 
+            {/* Quick All-Modules Search Launcher Button */}
+            {!isCustomizing && (
+              <button
+                type="button"
+                onClick={openLauncher}
+                title="Search & access all admin modules (Ctrl+K)"
+                className={cn(
+                  "mb-4 w-full flex items-center rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors cursor-pointer",
+                  sidebarCollapsed ? "justify-center p-2.5" : "justify-between px-3 py-2"
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <LayoutGrid className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                  {!sidebarCollapsed && <span className="truncate">All Modules</span>}
+                </span>
+                {!sidebarCollapsed && (
+                  <span className="text-[10px] font-mono text-slate-400 border border-slate-200 bg-white px-1.5 py-0.5 rounded shrink-0">
+                    ⌘K
+                  </span>
+                )}
+              </button>
+            )}
+
             {/* Customize Mode Toolbar & Editor OR Normal Navigation */}
             {isCustomizing && !sidebarCollapsed ? (
               <>
@@ -1065,6 +1001,144 @@ function AdminLayoutShell({ children }: AdminLayoutProps = {}) {
               </>
             ) : (
               <div className="space-y-5">
+                {/* Pinned Modules Section */}
+                {pinnedItems.length > 0 && (
+                  <div className="space-y-1 pb-3 border-b border-slate-100">
+                    {!sidebarCollapsed && (
+                      <div className="flex items-center justify-between px-3 py-0.5">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-teal-700">
+                          <Pin className="w-3 h-3" />
+                          <span>Pinned</span>
+                        </span>
+                        <span className="text-[10px] text-slate-400 tabular-nums">{pinnedItems.length}</span>
+                      </div>
+                    )}
+                    <nav className="space-y-0.5">
+                      {pinnedItems.map((item, idx) => {
+                        const Icon = getAdminNavIcon(item.iconKey);
+                        const active = location.pathname.startsWith(item.path);
+                        return (
+                          <div key={`pin-${item.id}`} className="group/row relative flex items-center">
+                            <Link
+                              to={item.path}
+                              title={sidebarCollapsed ? `${item.displayName} (Pinned)` : undefined}
+                              className={cn(
+                                "flex-1 min-w-0 flex items-center rounded-2xl text-xs font-bold transition-colors",
+                                sidebarCollapsed
+                                  ? "justify-center p-2.5"
+                                  : "justify-between gap-2 px-3 py-2",
+                                active
+                                  ? "bg-slate-900 text-white shadow-xs"
+                                  : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                              )}
+                            >
+                              <div className={cn("flex items-center min-w-0", !sidebarCollapsed && "gap-2.5")}>
+                                <Icon
+                                  className={cn(
+                                    "w-4 h-4 shrink-0",
+                                    active ? "text-amber-400" : "text-teal-600"
+                                  )}
+                                />
+                                {!sidebarCollapsed && <span className="truncate">{item.displayName}</span>}
+                              </div>
+                            </Link>
+                            {!sidebarCollapsed && (
+                              <div className="hidden group-hover/row:flex items-center gap-0.5 pr-1.5 absolute right-1 bg-white/95 rounded-lg border border-slate-200/80 shadow-xs">
+                                {idx > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => movePin(item.id, -1)}
+                                    className="p-1 text-slate-400 hover:text-slate-900 cursor-pointer"
+                                    title="Move pin up"
+                                  >
+                                    <ChevronUp className="w-3 h-3" />
+                                  </button>
+                                )}
+                                {idx < pinnedItems.length - 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => movePin(item.id, 1)}
+                                    className="p-1 text-slate-400 hover:text-slate-900 cursor-pointer"
+                                    title="Move pin down"
+                                  >
+                                    <ChevronDown className="w-3 h-3" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => togglePin(item.id, false)}
+                                  className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                  title="Unpin module"
+                                >
+                                  <PinOff className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </nav>
+                  </div>
+                )}
+
+                {/* Most Used (Unpinned) Section */}
+                {!sidebarCollapsed && mostUsedUnpinnedItems.length > 0 && (
+                  <div className="space-y-1 pb-3 border-b border-slate-100">
+                    <div className="flex items-center justify-between px-3 py-0.5">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                        <Flame className="w-3 h-3 text-amber-500" />
+                        <span>Most Used</span>
+                      </span>
+                    </div>
+                    <nav className="space-y-0.5">
+                      {mostUsedUnpinnedItems.slice(0, 4).map((item) => {
+                        const Icon = getAdminNavIcon(item.iconKey);
+                        const active = location.pathname.startsWith(item.path);
+                        return (
+                          <div key={`used-${item.id}`} className="group/row relative flex items-center">
+                            <Link
+                              to={item.path}
+                              className={cn(
+                                "flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl text-xs font-semibold transition-colors",
+                                active
+                                  ? "bg-slate-900 text-white shadow-xs"
+                                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                              )}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <Icon
+                                  className={cn(
+                                    "w-3.5 h-3.5 shrink-0",
+                                    active ? "text-amber-400" : "text-slate-400"
+                                  )}
+                                />
+                                <span className="truncate">{item.displayName}</span>
+                              </div>
+                              <span
+                                className={cn(
+                                  "text-[10px] tabular-nums shrink-0 group-hover/row:opacity-0",
+                                  active ? "text-slate-300" : "text-slate-400"
+                                )}
+                              >
+                                {item.visitCount}×
+                              </span>
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => togglePin(item.id, true)}
+                              className="hidden group-hover/row:inline-flex items-center justify-center p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-teal-700 hover:border-teal-300 absolute right-1.5 shadow-xs cursor-pointer"
+                              title="Pin to top bar & sidebar"
+                            >
+                              <Pin className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </nav>
+                  </div>
+                )}
+
+                {/* Full Categorized Module Groups */}
                 {resolvedGroups.map((group) => {
                   const visibleItems = group.items.filter((i) => !i.isHidden);
                   if (visibleItems.length === 0) return null;
@@ -1078,53 +1152,70 @@ function AdminLayoutShell({ children }: AdminLayoutProps = {}) {
                       )}
                       <nav className="space-y-0.5">
                         {visibleItems.map((item) => {
-                          const Icon = ICON_MAP[item.iconKey] || ShieldCheck;
+                          const Icon = getAdminNavIcon(item.iconKey);
                           const active = location.pathname.startsWith(item.path);
                           return (
-                            <Link
-                              key={item.id}
-                              to={item.path}
-                              title={sidebarCollapsed ? item.displayName : undefined}
-                              className={cn(
-                                "group flex items-center rounded-2xl text-xs font-bold transition-colors",
-                                sidebarCollapsed
-                                  ? "justify-center p-2.5"
-                                  : "justify-between gap-2 px-3 py-2",
-                                active
-                                  ? "bg-slate-900 text-white shadow-xs"
-                                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                              )}
-                            >
-                              <div
+                            <div key={item.id} className="group/row relative flex items-center">
+                              <Link
+                                to={item.path}
+                                title={sidebarCollapsed ? item.displayName : undefined}
                                 className={cn(
-                                  "flex items-center min-w-0",
-                                  !sidebarCollapsed && "gap-2.5"
+                                  "flex-1 min-w-0 group flex items-center rounded-2xl text-xs font-bold transition-colors",
+                                  sidebarCollapsed
+                                    ? "justify-center p-2.5"
+                                    : "justify-between gap-2 px-3 py-2",
+                                  active
+                                    ? "bg-slate-900 text-white shadow-xs"
+                                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                                 )}
                               >
-                                <Icon
+                                <div
                                   className={cn(
-                                    "w-4 h-4 shrink-0 transition-transform group-hover:scale-110",
-                                    active
-                                      ? "text-amber-400"
-                                      : "text-slate-400 group-hover:text-slate-700"
-                                  )}
-                                />
-                                {!sidebarCollapsed && (
-                                  <span className="truncate">{item.displayName}</span>
-                                )}
-                              </div>
-
-                              {!sidebarCollapsed && item.badge && (
-                                <span
-                                  className={cn(
-                                    "text-[10px] font-medium whitespace-nowrap shrink-0",
-                                    active ? "text-amber-300" : "text-slate-400"
+                                    "flex items-center min-w-0",
+                                    !sidebarCollapsed && "gap-2.5"
                                   )}
                                 >
-                                  {item.badge}
-                                </span>
+                                  <Icon
+                                    className={cn(
+                                      "w-4 h-4 shrink-0 transition-transform group-hover:scale-110",
+                                      active
+                                        ? "text-amber-400"
+                                        : "text-slate-400 group-hover:text-slate-700"
+                                    )}
+                                  />
+                                  {!sidebarCollapsed && (
+                                    <span className="truncate">{item.displayName}</span>
+                                  )}
+                                </div>
+
+                                {!sidebarCollapsed && item.badge && (
+                                  <span
+                                    className={cn(
+                                      "text-[10px] font-medium whitespace-nowrap shrink-0 group-hover/row:opacity-0 transition-opacity",
+                                      active ? "text-amber-300" : "text-slate-400"
+                                    )}
+                                  >
+                                    {item.badge}
+                                  </span>
+                                )}
+                              </Link>
+                              {!sidebarCollapsed && (
+                                <button
+                                  type="button"
+                                  onClick={() => togglePin(item.id)}
+                                  className={cn(
+                                    "hidden group-hover/row:inline-flex items-center justify-center p-1.5 rounded-lg border shadow-xs absolute right-1.5 cursor-pointer transition-colors",
+                                    item.isPinned
+                                      ? "bg-teal-50 border-teal-200 text-teal-700 hover:bg-teal-100"
+                                      : "bg-white border-slate-200 text-slate-400 hover:text-slate-900"
+                                  )}
+                                  title={item.isPinned ? "Unpin module" : "Pin to top bar & sidebar"}
+                                  aria-label={item.isPinned ? `Unpin ${item.displayName}` : `Pin ${item.displayName}`}
+                                >
+                                  {item.isPinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
+                                </button>
                               )}
-                            </Link>
+                            </div>
                           );
                         })}
                       </nav>

@@ -15,6 +15,10 @@ import {
   ChevronLeft,
   Star,
   Sliders,
+  LayoutGrid,
+  Pin,
+  PinOff,
+  Globe,
 } from "lucide-react";
 import { useState } from "react";
 import { Footer } from "./Footer";
@@ -29,10 +33,13 @@ import { AuthModal } from "./AuthModal";
 import { MicroOnboardingCoachmarks } from "./MicroOnboardingCoachmarks";
 import { LiveChatWidget } from "./LiveChatWidget";
 import { GlobalPromoEngine } from "./GlobalPromoEngine";
+import { AdminAllModulesModal } from "./AdminAllModulesModal";
+import { useAdminNav } from "../lib/AdminNavContext";
 
 export function Layout() {
   const { user, dbUser, loading, logout } = useAuth();
   const { siteConfig, openQuickEdit } = useSiteConfig();
+  const { topBarShortcuts, pinnedItems, openLauncher, togglePin } = useAdminNav();
   const navigate = useNavigate();
   const location = useLocation();
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -113,82 +120,129 @@ export function Layout() {
 
           {/* Center Zone: Clean 1-row Navigation */}
           <nav className="hidden md:flex items-center gap-5 min-w-0">
-            {visibleNavLinks.map((lnk) => {
-              const active =
-                lnk.path === "/"
-                  ? location.pathname === "/"
-                  : location.pathname.startsWith(lnk.path);
-              return (
-                <Link
-                  key={lnk.id}
-                  to={lnk.path}
-                  className="text-sm font-semibold whitespace-nowrap shrink-0 transition-opacity hover:opacity-80"
-                  style={{
-                    color: active ? theme.brandPrimary : theme.headerText,
-                  }}
-                >
-                  {lnk.label}
-                </Link>
-              );
-            })}
-
-            {user && isPetSitter && (
+            {isAdmin ? (
               <>
-                <Link
-                  to="/sitter/dashboard"
-                  className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
-                  style={{ color: theme.brandPrimary }}
-                >
-                  Sitter Hub
-                </Link>
-                <Link
-                  to="/sitter/inbox"
-                  className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
-                  style={{ color: theme.headerText }}
-                >
-                  Inbox
-                </Link>
+                {topBarShortcuts.map((item, idx) => {
+                  const active =
+                    location.pathname === item.path ||
+                    location.pathname.startsWith(`${item.path}/`);
+                  return (
+                    <Link
+                      key={item.id}
+                      to={item.path}
+                      title={`${item.displayName}${item.isPinned ? " (Pinned)" : " (Most Used)"}`}
+                      className={`group items-center gap-1.5 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors hover:opacity-90 ${
+                        idx >= 4 ? "hidden xl:inline-flex" : idx >= 3 ? "hidden lg:inline-flex" : "inline-flex"
+                      }`}
+                      style={{
+                        color: active ? theme.brandPrimary : theme.headerText,
+                      }}
+                    >
+                      {item.isPinned && (
+                        <Pin className="w-3 h-3 shrink-0 opacity-65 text-teal-600" />
+                      )}
+                      <span className="max-w-[145px] truncate">{item.displayName}</span>
+                    </Link>
+                  );
+                })}
+                {isAdminRoute && (
+                  <Link
+                    to="/"
+                    className="hidden xl:inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 whitespace-nowrap shrink-0 pl-2 border-l border-slate-200"
+                    title="View public storefront"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>Public Site</span>
+                  </Link>
+                )}
               </>
-            )}
+            ) : (
+              <>
+                {visibleNavLinks.map((lnk) => {
+                  const active =
+                    lnk.path === "/"
+                      ? location.pathname === "/"
+                      : location.pathname.startsWith(lnk.path);
+                  return (
+                    <Link
+                      key={lnk.id}
+                      to={lnk.path}
+                      className="text-sm font-semibold whitespace-nowrap shrink-0 transition-opacity hover:opacity-80"
+                      style={{
+                        color: active ? theme.brandPrimary : theme.headerText,
+                      }}
+                    >
+                      {lnk.label}
+                    </Link>
+                  );
+                })}
 
-            {user && !isPetSitter && !isAdmin && (
-              <Link
-                to="/my-bookings"
-                className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
-                style={{ color: theme.brandPrimary }}
-              >
-                My Bookings
-              </Link>
-            )}
+                {user && isPetSitter && (
+                  <>
+                    <Link
+                      to="/sitter/dashboard"
+                      className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
+                      style={{ color: theme.brandPrimary }}
+                    >
+                      Sitter Hub
+                    </Link>
+                    <Link
+                      to="/sitter/inbox"
+                      className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
+                      style={{ color: theme.headerText }}
+                    >
+                      Inbox
+                    </Link>
+                  </>
+                )}
 
-            {isAdmin && (
-              <Link
-                to="/admin/pages-studio"
-                className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
-                style={{ color: theme.brandAccent }}
-              >
-                Admin Studio
-              </Link>
+                {user && !isPetSitter && !isAdmin && (
+                  <Link
+                    to="/my-bookings"
+                    className="text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-80"
+                    style={{ color: theme.brandPrimary }}
+                  >
+                    My Bookings
+                  </Link>
+                )}
+              </>
             )}
           </nav>
 
-          {/* Right Zone: Currency, Notifications, Primary CTA & Auth */}
+          {/* Right Zone: Currency, Notifications, Primary CTA / Admin All-Access Button & Auth */}
           <div className="flex items-center gap-2.5 shrink-0">
             <CurrencySelector variant="header" />
 
             {user && <NotificationBell />}
 
-            {!isPetSitter && header.primaryCtaLabel && (
-              <Link
-                to={header.primaryCtaPath || "/search"}
-                className="hidden lg:inline-flex items-center justify-center px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-opacity hover:opacity-90"
-                style={{
-                  backgroundColor: theme.primaryBtnBg,
-                  color: theme.primaryBtnText,
-                }}
+            {isAdmin ? (
+              <button
+                id="header-admin-all-modules-btn"
+                type="button"
+                onClick={openLauncher}
+                className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-colors cursor-pointer"
+                title="Open Admin Hub — access & pin all admin modules (Ctrl+K)"
               >
-                {header.primaryCtaLabel}
-              </Link>
+                <LayoutGrid className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>Admin Hub</span>
+                <span className="hidden xl:inline-block text-[10px] font-mono text-slate-300 bg-white/10 px-1.5 py-0.5 rounded">
+                  ⌘K
+                </span>
+              </button>
+            ) : (
+              !isPetSitter &&
+              header.primaryCtaLabel && (
+                <Link
+                  to={header.primaryCtaPath || "/search"}
+                  className="hidden lg:inline-flex items-center justify-center px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-opacity hover:opacity-90"
+                  style={{
+                    backgroundColor: theme.primaryBtnBg,
+                    color: theme.primaryBtnText,
+                  }}
+                >
+                  {header.primaryCtaLabel}
+                </Link>
+              )
             )}
 
             {!loading &&
@@ -345,23 +399,44 @@ export function Layout() {
             )}
 
             {isAdmin && (
-              <>
-                <Link
-                  to="/admin/pages-studio"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 py-2 text-sm font-semibold"
-                  style={{ color: theme.brandAccent }}
+              <div className="pt-2 border-t space-y-1.5" style={{ borderColor: theme.borderColor }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    openLauncher();
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
                 >
-                  <Sliders className="h-4 w-4" /> Core Pages & Brand Studio
-                </Link>
-                <Link
-                  to="/admin"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 py-2 text-sm font-semibold"
-                >
-                  <ShieldCheck className="h-4 w-4" /> Admin Console
-                </Link>
-              </>
+                  <LayoutGrid className="h-4 w-4 text-amber-400" />
+                  <span>Open Admin Hub (All Modules)</span>
+                </button>
+                {pinnedItems.length > 0 && (
+                  <div className="pt-1 space-y-1">
+                    <p className="text-[11px] font-semibold text-slate-400 px-1">Pinned Admin Modules</p>
+                    {pinnedItems.slice(0, 5).map((item) => (
+                      <div key={item.id} className="flex items-center justify-between gap-2 py-1 px-1">
+                        <Link
+                          to={item.path}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className="flex items-center gap-2 text-xs font-semibold text-slate-800 truncate"
+                        >
+                          <Pin className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                          <span className="truncate">{item.displayName}</span>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => togglePin(item.id, false)}
+                          className="p-1 text-slate-400 hover:text-slate-800 cursor-pointer"
+                          aria-label={`Unpin ${item.displayName}`}
+                        >
+                          <PinOff className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
 
             {user && (
@@ -506,6 +581,7 @@ export function Layout() {
       <CorePagesQuickEditDrawer />
       <HomePageCustomizerModal />
       <MicroOnboardingCoachmarks />
+      <AdminAllModulesModal />
 
       <AuthModal
         isOpen={authModalOpen}

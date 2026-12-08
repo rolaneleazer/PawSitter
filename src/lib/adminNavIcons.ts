@@ -1,0 +1,72 @@
+import type React from "react";
+import {
+  Activity,
+  Bell,
+  Bot,
+  CheckCircle2,
+  Coffee,
+  Cpu,
+  Database,
+  DollarSign,
+  FileCode2,
+  FlaskConical,
+  Key,
+  Lock,
+  Mail,
+  MessageSquare,
+  Newspaper,
+  Radar,
+  ScrollText,
+  Search,
+  Server,
+  Settings,
+  Share2,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Tag,
+  TrendingUp,
+  Users,
+  Wallet,
+  Zap,
+} from "lucide-react";
+import type { AdminSidebarIconKey } from "./adminSidebarConfig";
+
+export const ADMIN_NAV_ICON_MAP: Record<
+  AdminSidebarIconKey,
+  React.ComponentType<{ className?: string }>
+> = {
+  MessageSquare,
+  Users,
+  Radar,
+  CheckCircle2,
+  Coffee,
+  TrendingUp,
+  Wallet,
+  Lock,
+  Tag,
+  Share2,
+  Activity,
+  Search,
+  DollarSign,
+  Settings,
+  Sparkles,
+  Key,
+  FileCode2,
+  ShieldCheck,
+  Cpu,
+  Bot,
+  Smartphone,
+  FlaskConical,
+  Zap,
+  Database,
+  Server,
+  Bell,
+  ScrollText,
+  Newspaper,
+  Mail,
+};
+
+export function getAdminNavIcon(iconKey: AdminSidebarIconKey): React.ComponentType<{ className?: string }> {
+  return ADMIN_NAV_ICON_MAP[iconKey] || ShieldCheck;
+}

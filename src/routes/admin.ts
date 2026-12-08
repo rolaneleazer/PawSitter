@@ -12,8 +12,11 @@ import { officeAgentService, type AgentId } from "../services/OfficeAgentService
 import { getSupabaseConfigSummary, isSupabaseSdkConfigured } from "../lib/supabase.ts";
 import {
   ADMIN_SIDEBAR_CONFIG_KEY,
+  MAX_PINNED_ADMIN_MODULES,
   getDefaultAdminSidebarConfig,
+  isValidCanonicalAdminItemId,
   sanitizeAdminSidebarConfig,
+  type AdminSidebarConfig,
 } from "../lib/adminSidebarConfig.ts";
 
 export const adminRouter = Router();
@@ -3948,35 +3951,94 @@ adminRouter.post("/office/speed", requireRole(["ADMIN"]), async (req: AuthReques
 // CUSTOMIZABLE ADMIN SIDEBAR NAVIGATION CONFIG (POSTGRESQL SYNCED)
 // =========================================================================
 
-// GET /api/v1/admin/sidebar-config
-adminRouter.get("/sidebar-config", requireRole(["ADMIN"]), async (_req: AuthRequest, res: Response) => {
+async function readStoredAdminSidebarConfig(): Promise<{
+  rowId: number | null;
+  config: AdminSidebarConfig;
+  isDefault: boolean;
+}> {
+  const rows = await db
+    .select()
+    .from(runtimeEnvironmentConfigs)
+    .where(eq(runtimeEnvironmentConfigs.configKey, ADMIN_SIDEBAR_CONFIG_KEY))
+    .limit(1);
+
+  if (rows.length === 0) {
+    return {
+      rowId: null,
+      config: getDefaultAdminSidebarConfig(),
+      isDefault: true,
+    };
+  }
+
+  let parsed: unknown = {};
   try {
-    const rows = await db
-      .select()
+    parsed = JSON.parse(rows[0].configValue);
+  } catch {
+    parsed = {};
+  }
+
+  return {
+    rowId: rows[0].id,
+    config: sanitizeAdminSidebarConfig(parsed, {
+      updatedAt: rows[0].updatedAt ? new Date(rows[0].updatedAt).toISOString() : undefined,
+      updatedBy: rows[0].updatedBy || undefined,
+    }),
+    isDefault: false,
+  };
+}
+
+async function persistAdminSidebarConfig(
+  nextConfig: AdminSidebarConfig,
+  actor: string,
+  existingRowId?: number | null
+): Promise<AdminSidebarConfig> {
+  const sanitized = sanitizeAdminSidebarConfig(nextConfig, {
+    updatedAt: new Date().toISOString(),
+    updatedBy: actor,
+  });
+  const serialized = JSON.stringify(sanitized);
+
+  let rowId = existingRowId ?? null;
+  if (rowId === null) {
+    const existing = await db
+      .select({ id: runtimeEnvironmentConfigs.id })
       .from(runtimeEnvironmentConfigs)
       .where(eq(runtimeEnvironmentConfigs.configKey, ADMIN_SIDEBAR_CONFIG_KEY))
       .limit(1);
+    rowId = existing[0]?.id ?? null;
+  }
 
-    if (rows.length === 0) {
-      return res.json({
-        config: getDefaultAdminSidebarConfig(),
-        isDefault: true,
-      });
-    }
-
-    let parsed: unknown = {};
-    try {
-      parsed = JSON.parse(rows[0].configValue);
-    } catch {
-      parsed = {};
-    }
-
-    const config = sanitizeAdminSidebarConfig(parsed, {
-      updatedAt: rows[0].updatedAt ? new Date(rows[0].updatedAt).toISOString() : undefined,
-      updatedBy: rows[0].updatedBy || undefined,
+  if (rowId !== null) {
+    await db
+      .update(runtimeEnvironmentConfigs)
+      .set({
+        configValue: serialized,
+        category: "UI_PREFS",
+        description: "Customized Admin Console navigation, pins, usage rankings, labels, and visibility",
+        isSecret: false,
+        updatedBy: actor,
+        updatedAt: new Date(),
+      })
+      .where(eq(runtimeEnvironmentConfigs.id, rowId));
+  } else {
+    await db.insert(runtimeEnvironmentConfigs).values({
+      configKey: ADMIN_SIDEBAR_CONFIG_KEY,
+      configValue: serialized,
+      category: "UI_PREFS",
+      description: "Customized Admin Console navigation, pins, usage rankings, labels, and visibility",
+      isSecret: false,
+      updatedBy: actor,
+      updatedAt: new Date(),
     });
+  }
+  return sanitized;
+}
 
-    res.json({ config, isDefault: false });
+// GET /api/v1/admin/sidebar-config
+adminRouter.get("/sidebar-config", requireRole(["ADMIN"]), async (_req: AuthRequest, res: Response) => {
+  try {
+    const { config, isDefault } = await readStoredAdminSidebarConfig();
+    res.json({ config, isDefault });
   } catch (error: any) {
     console.error("Load admin sidebar config error:", error);
     res.status(500).json({ error: "Failed to load sidebar configuration", cause: error.message });
@@ -3992,47 +4054,124 @@ adminRouter.put("/sidebar-config", requireRole(["ADMIN"]), async (req: AuthReque
     }
 
     const actor = req.dbUser?.email || req.user?.email || "admin";
-    const nowIso = new Date().toISOString();
-    const sanitized = sanitizeAdminSidebarConfig(incoming, {
-      updatedAt: nowIso,
-      updatedBy: actor,
-    });
+    const { rowId, config: current } = await readStoredAdminSidebarConfig();
+    const mergedRaw = {
+      ...incoming,
+      // Preserve tracked usage stats & pinned items if caller only updated layout fields
+      pinnedItemIds: Array.isArray(incoming.pinnedItemIds) ? incoming.pinnedItemIds : current.pinnedItemIds,
+      usageStats:
+        incoming.usageStats && typeof incoming.usageStats === "object" && !Array.isArray(incoming.usageStats)
+          ? incoming.usageStats
+          : current.usageStats,
+    };
 
-    const serialized = JSON.stringify(sanitized);
-    const existing = await db
-      .select({ id: runtimeEnvironmentConfigs.id })
-      .from(runtimeEnvironmentConfigs)
-      .where(eq(runtimeEnvironmentConfigs.configKey, ADMIN_SIDEBAR_CONFIG_KEY))
-      .limit(1);
-
-    if (existing.length > 0) {
-      await db
-        .update(runtimeEnvironmentConfigs)
-        .set({
-          configValue: serialized,
-          category: "UI_PREFS",
-          description: "Customized Admin Console sidebar order, labels, and visibility",
-          isSecret: false,
-          updatedBy: actor,
-          updatedAt: new Date(),
-        })
-        .where(eq(runtimeEnvironmentConfigs.id, existing[0].id));
-    } else {
-      await db.insert(runtimeEnvironmentConfigs).values({
-        configKey: ADMIN_SIDEBAR_CONFIG_KEY,
-        configValue: serialized,
-        category: "UI_PREFS",
-        description: "Customized Admin Console sidebar order, labels, and visibility",
-        isSecret: false,
-        updatedBy: actor,
-        updatedAt: new Date(),
-      });
-    }
-
+    const sanitized = await persistAdminSidebarConfig(mergedRaw as AdminSidebarConfig, actor, rowId);
     res.json({ success: true, config: sanitized });
   } catch (error: any) {
     console.error("Save admin sidebar config error:", error);
     res.status(500).json({ error: "Failed to save sidebar configuration", cause: error.message });
+  }
+});
+
+// PATCH /api/v1/admin/sidebar-config/pin - Toggle a single module pin or reorder pinned list
+adminRouter.patch("/sidebar-config/pin", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const actor = req.dbUser?.email || req.user?.email || "admin";
+    const { rowId, config: current } = await readStoredAdminSidebarConfig();
+
+    let nextPinned = [...current.pinnedItemIds];
+
+    if (Array.isArray(req.body?.pinnedItemIds)) {
+      const seen = new Set<string>();
+      nextPinned = [];
+      for (const id of req.body.pinnedItemIds) {
+        if (
+          typeof id === "string" &&
+          isValidCanonicalAdminItemId(id) &&
+          !seen.has(id) &&
+          nextPinned.length < MAX_PINNED_ADMIN_MODULES
+        ) {
+          seen.add(id);
+          nextPinned.push(id);
+        }
+      }
+    } else {
+      const itemId = typeof req.body?.itemId === "string" ? req.body.itemId.trim() : "";
+      if (!itemId || !isValidCanonicalAdminItemId(itemId)) {
+        return res.status(400).json({ error: "Unknown admin module ID." });
+      }
+      const alreadyPinned = nextPinned.includes(itemId);
+      const shouldPin = typeof req.body?.pinned === "boolean" ? req.body.pinned : !alreadyPinned;
+
+      if (shouldPin && !alreadyPinned) {
+        if (nextPinned.length >= MAX_PINNED_ADMIN_MODULES) {
+          return res.status(400).json({
+            error: `You can pin up to ${MAX_PINNED_ADMIN_MODULES} modules. Unpin one to add another.`,
+          });
+        }
+        nextPinned.push(itemId);
+      } else if (!shouldPin && alreadyPinned) {
+        nextPinned = nextPinned.filter((id) => id !== itemId);
+      }
+    }
+
+    const updated = await persistAdminSidebarConfig(
+      { ...current, pinnedItemIds: nextPinned },
+      actor,
+      rowId
+    );
+    res.json({ success: true, config: updated });
+  } catch (error: any) {
+    console.error("Update admin pin error:", error);
+    res.status(500).json({ error: "Failed to update pinned modules", cause: error.message });
+  }
+});
+
+// POST /api/v1/admin/sidebar-config/visit - Increment automatic most-used frequency counter
+adminRouter.post("/sidebar-config/visit", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const itemId = typeof req.body?.itemId === "string" ? req.body.itemId.trim() : "";
+    if (!itemId || !isValidCanonicalAdminItemId(itemId)) {
+      return res.status(400).json({ error: "Unknown admin module ID." });
+    }
+
+    const actor = req.dbUser?.email || req.user?.email || "admin";
+    const { rowId, config: current } = await readStoredAdminSidebarConfig();
+    const prevStat = current.usageStats[itemId];
+    const nextUsage = {
+      ...current.usageStats,
+      [itemId]: {
+        count: Math.min(999999, (prevStat?.count || 0) + 1),
+        lastVisitedAt: new Date().toISOString(),
+      },
+    };
+
+    const updated = await persistAdminSidebarConfig(
+      { ...current, usageStats: nextUsage },
+      actor,
+      rowId
+    );
+    res.json({ success: true, config: updated });
+  } catch (error: any) {
+    console.error("Track admin module visit error:", error);
+    res.status(500).json({ error: "Failed to record module visit", cause: error.message });
+  }
+});
+
+// DELETE /api/v1/admin/sidebar-config/usage - Reset most-used counters while preserving pins & layout
+adminRouter.delete("/sidebar-config/usage", requireRole(["ADMIN"]), async (req: AuthRequest, res: Response) => {
+  try {
+    const actor = req.dbUser?.email || req.user?.email || "admin";
+    const { rowId, config: current } = await readStoredAdminSidebarConfig();
+    const updated = await persistAdminSidebarConfig(
+      { ...current, usageStats: {} },
+      actor,
+      rowId
+    );
+    res.json({ success: true, config: updated });
+  } catch (error: any) {
+    console.error("Reset admin usage stats error:", error);
+    res.status(500).json({ error: "Failed to reset usage stats", cause: error.message });
   }
 });
 

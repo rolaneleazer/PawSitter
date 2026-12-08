@@ -10,6 +10,7 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { SeoHeadManager } from "./components/SeoHeadManager";
 import { PublicAnalyticsInjector } from "./components/PublicAnalyticsInjector";
 import { GoogleConnectProvider } from "./lib/GoogleConnectContext";
+import { AdminNavProvider } from "./lib/AdminNavContext";
 import { isProductionRuntime } from "./lib/runtimeEnv";
 
 import { Layout } from "./components/Layout";
@@ -88,9 +89,10 @@ export default function App() {
                 <NotificationProvider>
                   <GoogleConnectProvider>
                     <BrowserRouter>
-                      <SeoHeadManager />
-                      <PublicAnalyticsInjector />
-                      <Routes>
+                      <AdminNavProvider>
+                        <SeoHeadManager />
+                        <PublicAnalyticsInjector />
+                        <Routes>
                     <Route path="/" element={<Layout />}>
                       <Route index element={<LandingPage />} />
                       <Route path="search" element={<SearchPage />} />
@@ -303,6 +305,7 @@ export default function App() {
                       <Route path="*" element={<Navigate to="/search" replace />} />
                     </Route>
                   </Routes>
+                      </AdminNavProvider>
                   </BrowserRouter>
                 </GoogleConnectProvider>
               </NotificationProvider>

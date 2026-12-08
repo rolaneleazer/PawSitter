@@ -44,12 +44,19 @@ export interface CanonicalAdminNavGroup {
   items: CanonicalAdminNavItem[];
 }
 
+export interface AdminModuleUsageStat {
+  count: number;
+  lastVisitedAt: string;
+}
+
 export interface AdminSidebarConfig {
   groupOrder: string[];
   groupLabels: Record<string, string>;
   itemOrderByGroup: Record<string, string[]>;
   itemLabels: Record<string, string>;
   hiddenItemIds: string[];
+  pinnedItemIds: string[];
+  usageStats: Record<string, AdminModuleUsageStat>;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -58,7 +65,11 @@ export interface ResolvedAdminNavItem extends CanonicalAdminNavItem {
   displayName: string;
   isRenamed: boolean;
   isHidden: boolean;
+  isPinned: boolean;
+  visitCount: number;
+  lastVisitedAt: string | null;
   groupId: string;
+  groupTitle: string;
 }
 
 export interface ResolvedAdminNavGroup {
@@ -70,6 +81,14 @@ export interface ResolvedAdminNavGroup {
 }
 
 export const ADMIN_SIDEBAR_CONFIG_KEY = "ADMIN_SIDEBAR_NAV_CONFIG";
+export const MAX_PINNED_ADMIN_MODULES = 12;
+export const DEFAULT_PINNED_ADMIN_ITEM_IDS: string[] = [
+  "users",
+  "live-inbox",
+  "promos",
+  "email-automation",
+  "crm",
+];
 
 export const CANONICAL_ADMIN_NAV_GROUPS: CanonicalAdminNavGroup[] = [
   {
@@ -369,6 +388,23 @@ for (const group of CANONICAL_ADMIN_NAV_GROUPS) {
   }
 }
 
+export function isValidCanonicalAdminItemId(itemId: string): boolean {
+  return CANONICAL_ITEM_MAP.has(itemId);
+}
+
+export function findCanonicalAdminItemByPath(pathname: string): CanonicalAdminNavItem | null {
+  if (!pathname) return null;
+  let bestMatch: CanonicalAdminNavItem | null = null;
+  for (const { item } of CANONICAL_ITEM_MAP.values()) {
+    if (pathname === item.path || pathname.startsWith(`${item.path}/`)) {
+      if (!bestMatch || item.path.length > bestMatch.path.length) {
+        bestMatch = item;
+      }
+    }
+  }
+  return bestMatch;
+}
+
 export function getDefaultAdminSidebarConfig(): AdminSidebarConfig {
   const itemOrderByGroup: Record<string, string[]> = {};
   for (const group of CANONICAL_ADMIN_NAV_GROUPS) {
@@ -380,6 +416,8 @@ export function getDefaultAdminSidebarConfig(): AdminSidebarConfig {
     itemOrderByGroup,
     itemLabels: {},
     hiddenItemIds: [],
+    pinnedItemIds: DEFAULT_PINNED_ADMIN_ITEM_IDS.filter((id) => CANONICAL_ITEM_MAP.has(id)),
+    usageStats: {},
   };
 }
 
@@ -491,6 +529,50 @@ export function sanitizeAdminSidebarConfig(
     }
   }
 
+  // 6. Pinned item IDs (preserve explicit empty array if user intentionally unpinned all; fallback to starter defaults only when property missing)
+  const pinnedSet = new Set<string>();
+  const pinnedItemIds: string[] = [];
+  if (Array.isArray(obj.pinnedItemIds)) {
+    for (const itemId of obj.pinnedItemIds) {
+      if (
+        typeof itemId === "string" &&
+        CANONICAL_ITEM_MAP.has(itemId) &&
+        !pinnedSet.has(itemId) &&
+        pinnedItemIds.length < MAX_PINNED_ADMIN_MODULES
+      ) {
+        pinnedSet.add(itemId);
+        pinnedItemIds.push(itemId);
+      }
+    }
+  } else {
+    for (const defId of defaults.pinnedItemIds) {
+      if (!pinnedSet.has(defId) && pinnedItemIds.length < MAX_PINNED_ADMIN_MODULES) {
+        pinnedSet.add(defId);
+        pinnedItemIds.push(defId);
+      }
+    }
+  }
+
+  // 7. Usage stats (strictly canonical IDs, bounded integer counts)
+  const usageStats: Record<string, AdminModuleUsageStat> = {};
+  if (obj.usageStats && typeof obj.usageStats === "object" && !Array.isArray(obj.usageStats)) {
+    for (const [itemId, stat] of Object.entries(obj.usageStats as Record<string, unknown>)) {
+      if (!CANONICAL_ITEM_MAP.has(itemId) || !stat || typeof stat !== "object" || Array.isArray(stat)) {
+        continue;
+      }
+      const statObj = stat as Record<string, unknown>;
+      const rawCount = Number(statObj.count);
+      if (!Number.isFinite(rawCount) || rawCount <= 0) continue;
+      const safeCount = Math.min(999999, Math.floor(rawCount));
+      const rawDate = typeof statObj.lastVisitedAt === "string" ? statObj.lastVisitedAt : "";
+      const parsedDate = rawDate && !Number.isNaN(Date.parse(rawDate)) ? new Date(rawDate).toISOString() : new Date().toISOString();
+      usageStats[itemId] = {
+        count: safeCount,
+        lastVisitedAt: parsedDate,
+      };
+    }
+  }
+
   const updatedAt =
     meta?.updatedAt ||
     (typeof obj.updatedAt === "string" && obj.updatedAt.trim() ? obj.updatedAt : undefined);
@@ -504,6 +586,8 @@ export function sanitizeAdminSidebarConfig(
     itemOrderByGroup,
     itemLabels,
     hiddenItemIds,
+    pinnedItemIds,
+    usageStats,
     ...(updatedAt ? { updatedAt } : {}),
     ...(updatedBy ? { updatedBy } : {}),
   };
@@ -512,6 +596,7 @@ export function sanitizeAdminSidebarConfig(
 export function resolveAdminNavGroups(config: AdminSidebarConfig): ResolvedAdminNavGroup[] {
   const safe = sanitizeAdminSidebarConfig(config);
   const hiddenSet = new Set(safe.hiddenItemIds);
+  const pinnedSet = new Set(safe.pinnedItemIds);
 
   return safe.groupOrder
     .map((gid) => {
@@ -526,12 +611,17 @@ export function resolveAdminNavGroups(config: AdminSidebarConfig): ResolvedAdmin
           const entry = CANONICAL_ITEM_MAP.get(itemId);
           if (!entry) return null;
           const customName = safe.itemLabels[itemId];
+          const stat = safe.usageStats[itemId];
           return {
             ...entry.item,
             displayName: customName || entry.item.defaultName,
             isRenamed: Boolean(customName && customName !== entry.item.defaultName),
             isHidden: hiddenSet.has(itemId),
+            isPinned: pinnedSet.has(itemId),
+            visitCount: stat?.count ?? 0,
+            lastVisitedAt: stat?.lastVisitedAt ?? null,
             groupId: gid,
+            groupTitle: displayTitle,
           };
         })
         .filter((x): x is ResolvedAdminNavItem => x !== null);
@@ -545,4 +635,79 @@ export function resolveAdminNavGroups(config: AdminSidebarConfig): ResolvedAdmin
       };
     })
     .filter((g): g is ResolvedAdminNavGroup => g !== null);
+}
+
+/**
+ * Returns ordered pinned items resolved with current labels and usage counts.
+ */
+export function resolvePinnedAdminItems(
+  config: AdminSidebarConfig,
+  resolvedGroups?: ResolvedAdminNavGroup[]
+): ResolvedAdminNavItem[] {
+  const safe = sanitizeAdminSidebarConfig(config);
+  const groups = resolvedGroups || resolveAdminNavGroups(safe);
+  const byId = new Map<string, ResolvedAdminNavItem>();
+  for (const g of groups) {
+    for (const item of g.items) {
+      byId.set(item.id, item);
+    }
+  }
+  return safe.pinnedItemIds
+    .map((id) => byId.get(id))
+    .filter((item): item is ResolvedAdminNavItem => Boolean(item));
+}
+
+/**
+ * Returns top most-used modules (optionally excluding already-pinned items).
+ */
+export function resolveMostUsedAdminItems(
+  config: AdminSidebarConfig,
+  options?: { excludePinned?: boolean; limit?: number; resolvedGroups?: ResolvedAdminNavGroup[] }
+): ResolvedAdminNavItem[] {
+  const safe = sanitizeAdminSidebarConfig(config);
+  const groups = options?.resolvedGroups || resolveAdminNavGroups(safe);
+  const excludePinned = options?.excludePinned ?? false;
+  const limit = options?.limit ?? 6;
+
+  return groups
+    .flatMap((g) => g.items)
+    .filter((item) => !item.isHidden && item.visitCount > 0 && (!excludePinned || !item.isPinned))
+    .sort((a, b) => {
+      if (b.visitCount !== a.visitCount) return b.visitCount - a.visitCount;
+      const aTime = a.lastVisitedAt ? Date.parse(a.lastVisitedAt) : 0;
+      const bTime = b.lastVisitedAt ? Date.parse(b.lastVisitedAt) : 0;
+      return bTime - aTime;
+    })
+    .slice(0, limit);
+}
+
+/**
+ * Returns up to `limit` top-bar admin shortcuts:
+ * ordered pinned modules first, backfilled by highest-frequency unpinned modules.
+ */
+export function resolveTopBarAdminShortcuts(
+  config: AdminSidebarConfig,
+  limit = 5,
+  resolvedGroups?: ResolvedAdminNavGroup[]
+): ResolvedAdminNavItem[] {
+  const safe = sanitizeAdminSidebarConfig(config);
+  const groups = resolvedGroups || resolveAdminNavGroups(safe);
+  const pinned = resolvePinnedAdminItems(safe, groups).filter((i) => !i.isHidden);
+
+  const selected: ResolvedAdminNavItem[] = pinned.slice(0, limit);
+  if (selected.length < limit) {
+    const selectedIds = new Set(selected.map((i) => i.id));
+    const mostUsed = resolveMostUsedAdminItems(safe, {
+      excludePinned: true,
+      limit: limit - selected.length,
+      resolvedGroups: groups,
+    });
+    for (const item of mostUsed) {
+      if (!selectedIds.has(item.id) && selected.length < limit) {
+        selected.push(item);
+        selectedIds.add(item.id);
+      }
+    }
+  }
+  return selected;
 }
