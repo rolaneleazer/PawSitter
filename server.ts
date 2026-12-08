@@ -48,6 +48,16 @@ import {
   publicBlogRouter,
 } from "./src/routes/marketingStudio.ts";
 import {
+  publicPromoRouter,
+  publicMarketingAutomationRouter,
+  adminPromoMarketingRouter,
+} from "./src/routes/promoMarketing.ts";
+import { ensurePromoTables } from "./src/services/PromoCampaignService.ts";
+import {
+  ensureEmailAutomationTables,
+  startEmailAutomationBackgroundWorker,
+} from "./src/services/EmailMarketingAutomationService.ts";
+import {
   getPublishedBlogPostBySlug,
   injectBlogPostMetaIntoHtml,
   loadPublishedBlogPostsForSeo,
@@ -1272,6 +1282,8 @@ app.get("/go/:code", handleTrackedShortLinkRedirect);
 app.use("/api/live-chat", publicLiveChatRouter);
 app.use("/api/public/integrations", publicIntegrationsRouter);
 app.use("/api/public/blog", publicBlogRouter);
+app.use("/api/public/promos", publicPromoRouter);
+app.use("/api/marketing-automation", publicMarketingAutomationRouter);
 app.use("/api/v1/admin/live-inbox", requireAuth, adminLiveInboxRouter);
 app.use("/api/v1/admin/crm", requireAuth, adminCrmRouter);
 app.use("/api/v1/admin/integrations", requireAuth, adminIntegrationsRouter);
@@ -1280,6 +1292,7 @@ app.use("/api/v1/admin/code-auditor", requireAuth, codeAuditorRouter);
 app.use("/api/v1/admin/environment-hub", requireAuth, environmentHubRouter);
 app.use("/api/v1/admin/social-growth", requireAuth, socialGrowthRouter);
 app.use("/api/v1/admin/marketing-studio", requireAuth, adminMarketingStudioRouter);
+app.use("/api/v1/admin/promos", requireAuth, adminPromoMarketingRouter);
 app.use("/api/v1/admin/ai-visibility", requireAuth, aiVisibilityRouter);
 app.use("/api/v1/admin", requireAuth, adminRouter);
 app.use("/api/notifications", notificationsRouter);
@@ -1299,6 +1312,9 @@ app.use("/api/reviews", reviewsRouter);
 
 export async function startServer() {
   await initDbTables();
+  await ensurePromoTables().catch((e) => console.warn("Promo tables init note:", e));
+  await ensureEmailAutomationTables().catch((e) => console.warn("Email automation init note:", e));
+  startEmailAutomationBackgroundWorker();
 
   if (process.env.NODE_ENV !== "production") {
     const vitePackage = "vite";

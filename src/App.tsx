@@ -74,6 +74,8 @@ import { AdminCodeAuditorPage } from "./pages/AdminCodeAuditorPage";
 import { AdminMarketingStudioPage } from "./pages/AdminMarketingStudioPage";
 import { BlogHubPage } from "./pages/BlogHubPage";
 import { BlogPostDetailPage } from "./pages/BlogPostDetailPage";
+import { PromoOffersPage } from "./pages/PromoOffersPage";
+import { AdminPromoStudioPage } from "./pages/AdminPromoStudioPage";
 
 export default function App() {
   return (
@@ -192,6 +194,8 @@ export default function App() {
                       <Route path="guides/:slug" element={<GuideDetailPage />} />
                       <Route path="blog" element={<BlogHubPage />} />
                       <Route path="blog/:slug" element={<BlogPostDetailPage />} />
+                      <Route path="offers" element={<PromoOffersPage />} />
+                      <Route path="offers/:slug" element={<PromoOffersPage />} />
 
                       {/* Protected Sitter Routes */}
                       <Route
@@ -255,6 +259,8 @@ export default function App() {
                         <Route path="sitter-rates" element={<AdminSitterRatesPage />} />
                         <Route path="sitter-paywall" element={<AdminSitterPaywallPage />} />
                         <Route path="referrals" element={<AdminReferralsPage />} />
+                        <Route path="promos" element={<AdminPromoStudioPage defaultView="PROMOS" />} />
+                        <Route path="email-automation" element={<AdminPromoStudioPage defaultView="EMAIL_AUTOMATION" />} />
                         <Route path="live-inbox" element={<AdminLiveInboxPage />} />
                         <Route path="crm" element={<AdminCrmPage />} />
                         <Route path="google-hub" element={<AdminGoogleHubPage />} />

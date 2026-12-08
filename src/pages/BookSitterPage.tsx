@@ -40,6 +40,12 @@ import { BuyMeCoffeeModal } from "../components/BuyMeCoffeeModal";
 import { AuthModal } from "../components/AuthModal";
 import { useCurrency } from "../lib/CurrencyContext";
 import { CurrencySelector } from "../components/CurrencySelector";
+import {
+  clearSavedPromoCode,
+  getSavedPromoCode,
+  saveActivePromoCode,
+} from "../lib/promoSessionStorage";
+import { Tag, X as XIcon } from "lucide-react";
 
 // Initialize Stripe. Use the env var or fallback test key for UI purposes.
 const stripePromise = loadStripe((import.meta as any).env?.VITE_STRIPE_PUBLIC_KEY || "pk_test_TYooMQauvdEDq54NiTphI7jx");
@@ -110,10 +116,22 @@ export function BookSitterPage() {
   const [dayCareDropOffContact, setDayCareDropOffContact] = useState("");
   const [dayCareOtherInfo, setDayCareOtherInfo] = useState(""); // optional other else to know
 
-  // Quote State
+  // Quote & Promo/Referral Code State (One code per booking)
   const [quote, setQuote] = useState<any>(null);
   const [quoting, setQuoting] = useState(false);
   const [meetAndGreetDone, setMeetAndGreetDone] = useState(false);
+  const [promoInput, setPromoInput] = useState<string>(() => {
+    const urlCode = searchParams.get("promo") || searchParams.get("ref") || "";
+    if (urlCode.trim()) return urlCode.trim().toUpperCase();
+    return getSavedPromoCode();
+  });
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string>(() => {
+    const urlCode = searchParams.get("promo") || searchParams.get("ref") || "";
+    if (urlCode.trim()) return urlCode.trim().toUpperCase();
+    return getSavedPromoCode();
+  });
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [applyingPromo, setApplyingPromo] = useState(false);
 
   // Payment State
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "STRIPE">("CASH");
@@ -221,28 +239,29 @@ export function BookSitterPage() {
     }
   };
 
-  // Recalculate quote whenever schedule, modality, or pets change
+  // Recalculate quote whenever schedule, modality, pets, or applied promo/referral code change
   useEffect(() => {
-    if (!user || !startDate || !endDate || !startTime || !endTime) return;
+    if (!startDate || !endDate || !startTime || !endTime) return;
     const timeout = setTimeout(() => {
-      fetchQuote();
-    }, 400);
+      fetchQuote(appliedPromoCode);
+    }, 350);
     return () => clearTimeout(timeout);
-  }, [startDate, endDate, startTime, endTime, modality, selectedPets, user]);
+  }, [startDate, endDate, startTime, endTime, modality, selectedPets, user, appliedPromoCode]);
 
-  const fetchQuote = async () => {
+  const fetchQuote = async (codeOverride?: string) => {
     setQuoting(true);
     try {
-      const token = await user!.getIdToken();
+      const token = user ? await user.getIdToken().catch(() => null) : null;
       const start = new Date(`${startDate}T${startTime}:00`).toISOString();
       const end = new Date(`${endDate}T${endTime}:00`).toISOString();
+      const codeToCheck = (codeOverride !== undefined ? codeOverride : appliedPromoCode).trim().toUpperCase();
+
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
 
       const res = await fetch("/api/pricing/quote", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers,
         body: JSON.stringify({
           sitterId: Number(sitterId) || 1,
           modality,
@@ -251,14 +270,23 @@ export function BookSitterPage() {
           petIds: selectedPets,
           isHoliday: false,
           isRushHour: false,
+          promoCode: codeToCheck || undefined,
         }),
       });
 
       if (res.ok) {
         const data = await res.json();
         setQuote(data);
+        if (codeToCheck && data.promo) {
+          if (data.promo.valid) {
+            setPromoError(null);
+          } else {
+            setPromoError(data.promo.error || "Code is not eligible for this booking.");
+          }
+        } else {
+          setPromoError(null);
+        }
       } else {
-        // Fallback calculation in case of quote endpoint glitch
         setQuote({
           appliedRates: { baseRateApplied: 65000 },
           totals: {
@@ -273,6 +301,63 @@ export function BookSitterPage() {
     } finally {
       setQuoting(false);
     }
+  };
+
+  const handleApplyPromoOrReferral = async () => {
+    const clean = promoInput.trim().toUpperCase();
+    if (!clean) {
+      setPromoError("Enter a promo code or referral code first.");
+      return;
+    }
+    setApplyingPromo(true);
+    setPromoError(null);
+    try {
+      const token = user ? await user.getIdToken().catch(() => null) : null;
+      const subtotalCents = quote?.totals?.calculatedBaseTotal ?? 65000;
+      const ownerFeeCents = quote?.totals?.calculatedOwnerFee ?? 3250;
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const res = await fetch("/api/public/promos/validate", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          code: clean,
+          subtotalCents,
+          ownerFeeCents,
+          modality,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.valid) {
+        setPromoError(result.error || "This code cannot be applied to your booking.");
+        setAppliedPromoCode("");
+        return;
+      }
+
+      setAppliedPromoCode(result.code);
+      setPromoInput(result.code);
+      saveActivePromoCode(result.code);
+      setPromoError(null);
+      await fetchQuote(result.code);
+      toast({
+        title: result.codeType === "REFERRAL" ? "Referral Code Applied" : "Promo Code Applied",
+        description: `${result.code} · ${result.description} (-${formatPrice(result.discountCents / 100, "PHP")})`,
+        type: "success",
+      });
+    } catch {
+      setPromoError("Could not validate code right now. Please try again.");
+    } finally {
+      setApplyingPromo(false);
+    }
+  };
+
+  const handleRemovePromoOrReferral = () => {
+    setAppliedPromoCode("");
+    setPromoInput("");
+    setPromoError(null);
+    clearSavedPromoCode();
+    fetchQuote("");
   };
 
   // Step 1 Validation & Next
@@ -377,6 +462,7 @@ export function BookSitterPage() {
           paymentMethod,
           activities,
           forceConfirm: force,
+          promoCode: quote?.promo?.valid ? quote.promo.code : undefined,
           houseLocationAddress: dayCareLocation.trim() || undefined,
           houseLocationDetails: {
             landmark: dayCareLandmark.trim(),
@@ -409,6 +495,9 @@ export function BookSitterPage() {
       const bookingData = await bookingRes.json();
       const bId = bookingData.booking.id;
       setCreatedBookingId(bId);
+      if (bookingData.promoApplied) {
+        clearSavedPromoCode();
+      }
 
       // Instant confirmation for cash or confirmed bookings
       if (paymentMethod === "CASH" || bookingData.confirmed) {
@@ -1353,15 +1442,98 @@ export function BookSitterPage() {
                   </span>
                 </div>
 
+                {/* Promo or Referral Code Input (1 code per booking) */}
+                <div className="pt-2 pb-2.5 border-b border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
+                      <Tag className="w-3.5 h-3.5 text-emerald-600" />
+                      Promo or Referral Code
+                    </span>
+                    <span className="text-[10px] text-slate-400">One code per booking</span>
+                  </div>
+
+                  {quote?.promo?.valid ? (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="font-mono tracking-wide">{quote.promo.code}</span>
+                          <span className="text-[10px] font-medium text-emerald-700">
+                            · {quote.promo.codeType === "REFERRAL" ? "Referral" : "Promo"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-emerald-800 truncate">{quote.promo.description}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRemovePromoOrReferral}
+                        className="p-1 text-emerald-700 hover:text-emerald-950 rounded hover:bg-emerald-100 shrink-0 cursor-pointer"
+                        title="Remove code"
+                      >
+                        <XIcon className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={promoInput}
+                        onChange={(e) => {
+                          setPromoInput(e.target.value.toUpperCase());
+                          if (promoError) setPromoError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleApplyPromoOrReferral();
+                          }
+                        }}
+                        placeholder="e.g. PAW50 or PAW-REF123"
+                        className="flex-1 min-w-0 px-3 py-2 text-xs font-mono uppercase rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleApplyPromoOrReferral}
+                        disabled={applyingPromo || !promoInput.trim()}
+                        className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                      >
+                        {applyingPromo ? "Checking..." : "Apply"}
+                      </button>
+                    </div>
+                  )}
+
+                  {promoError && (
+                    <p className="text-[11px] text-rose-600 font-medium leading-snug">{promoError}</p>
+                  )}
+                </div>
+
+                {quote?.promo?.valid && (quote.totals?.discountCents ?? 0) > 0 && (
+                  <div className="flex justify-between items-center pb-2.5 border-b border-slate-100 text-emerald-700">
+                    <span className="font-medium">
+                      Discount ({quote.promo.code})
+                    </span>
+                    <span className="font-bold tabular-nums">
+                      -{formatPrice((quote.totals.discountCents || 0) / 100, "PHP")}
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex justify-between items-center pt-2 text-base font-bold text-slate-900">
                   <span>Total Amount</span>
-                  <span className="text-emerald-700 text-lg font-extrabold">
-                    {formatPrice(
-                      (quote.totals?.calculatedTotalOwnerCharge ?? quote.totalOwnerCharge ?? 47250) /
-                        (quote.totals ? 100 : 1),
-                      "PHP"
+                  <div className="text-right">
+                    {quote?.promo?.valid && quote.totals?.originalTotalOwnerCharge && (
+                      <div className="text-xs font-medium text-slate-400 line-through tabular-nums">
+                        {formatPrice(quote.totals.originalTotalOwnerCharge / 100, "PHP")}
+                      </div>
                     )}
-                  </span>
+                    <span className="text-emerald-700 text-lg font-extrabold tabular-nums">
+                      {formatPrice(
+                        (quote.totals?.calculatedTotalOwnerCharge ?? quote.totalOwnerCharge ?? 47250) /
+                          (quote.totals ? 100 : 1),
+                        "PHP"
+                      )}
+                    </span>
+                  </div>
                 </div>
               </div>
             ) : (

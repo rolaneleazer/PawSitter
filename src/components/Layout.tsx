@@ -28,6 +28,7 @@ import { resolveCorePageKey, useSiteConfig } from "../lib/SiteConfigContext";
 import { AuthModal } from "./AuthModal";
 import { MicroOnboardingCoachmarks } from "./MicroOnboardingCoachmarks";
 import { LiveChatWidget } from "./LiveChatWidget";
+import { GlobalPromoEngine } from "./GlobalPromoEngine";
 
 export function Layout() {
   const { user, dbUser, loading, logout } = useAuth();
@@ -70,6 +71,9 @@ export function Layout() {
         color: theme.textPrimary,
       }}
     >
+      {/* Active Promo Banner & Targeted Popup Engine */}
+      {!isAdminRoute && <GlobalPromoEngine />}
+
       {/* Optional Customizable Announcement Bar */}
       {header.showAnnouncement && header.announcementText && !isAdminRoute && (
         <div

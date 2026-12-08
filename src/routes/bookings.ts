@@ -6,6 +6,11 @@ import { eq, or, and, ne, sql, desc, asc, inArray } from "drizzle-orm";
 import { getStripe } from "../lib/stripe.ts";
 import crypto from "crypto";
 import { NotificationService } from "../services/NotificationService.ts";
+import {
+  validateCheckoutCode,
+  recordCheckoutCodeRedemption,
+} from "../services/PromoCampaignService.ts";
+import { markSubscriberConvertedOnBooking } from "../services/EmailMarketingAutomationService.ts";
 
 export const bookingsRouter = Router();
 
@@ -206,7 +211,8 @@ bookingsRouter.post("/", requireAuth, async (req: AuthRequest, res: Response) =>
     const { 
       sitterId, modality, startTime, endTime, 
       paymentMethod = "CASH", activities = [], forceConfirm = false,
-      houseLocationAddress, houseLocationDetails = {}, intakeQuestionnaire = {}
+      houseLocationAddress, houseLocationDetails = {}, intakeQuestionnaire = {},
+      promoCode
     } = req.body;
     
     if (!req.dbUser) {
@@ -400,37 +406,80 @@ bookingsRouter.post("/", requireAuth, async (req: AuthRequest, res: Response) =>
 
     const durationMinutes = (end.getTime() - start.getTime()) / (1000 * 60);
     const units = Math.max(1, Math.ceil(durationMinutes / (rate.durationUnitMinutes || 60)));
-    const amount = Math.round(units * rate.baseRate);
+    let rawBaseRate = Number(rate.baseRate || 0);
+    if (rawBaseRate > 0 && rawBaseRate < 10000) {
+      rawBaseRate = rawBaseRate * 100;
+    }
+    const baseAmount = Math.round(units * rawBaseRate);
+    const ownerFee = Math.round(baseAmount * 0.05);
+
+    // Server-authoritative Promo OR Referral code validation (strictly 1 code per booking)
+    let promoValidation: Awaited<ReturnType<typeof validateCheckoutCode>> | null = null;
+    if (promoCode && typeof promoCode === "string" && promoCode.trim()) {
+      promoValidation = await validateCheckoutCode({
+        code: promoCode.trim(),
+        subtotalCents: baseAmount,
+        ownerFeeCents: ownerFee,
+        modality: String(modality),
+        userId: req.dbUser.id,
+      });
+      if (!promoValidation.valid) {
+        return res.status(400).json({
+          error: promoValidation.error || "Invalid promo or referral code.",
+        });
+      }
+    }
+
+    const discountCents = promoValidation?.valid ? promoValidation.discountCents : 0;
+    const finalOwnerCharge = Math.max(0, baseAmount + ownerFee - discountCents);
+    const amount = Math.max(0, baseAmount - discountCents);
 
     const isCash = paymentMethod === "CASH";
     const transferGroup = `${isCash ? 'cash' : 'booking'}_${crypto.randomBytes(8).toString("hex")}`;
+
+    const enrichedIntake = {
+      ...(intakeQuestionnaire && typeof intakeQuestionnaire === "object" ? intakeQuestionnaire : {}),
+      ...(promoValidation?.valid
+        ? {
+            appliedPromo: {
+              code: promoValidation.code,
+              codeType: promoValidation.codeType,
+              label: promoValidation.label,
+              description: promoValidation.description,
+              discountCents,
+              originalTotalCents: baseAmount + ownerFee,
+              finalOwnerCharge,
+            },
+          }
+        : {}),
+    };
 
     // All bookings start as PENDING for Sitter to review first before accepting & confirming
     const newBooking = await db.insert(bookings).values({
       ownerId: req.dbUser.id,
       sitterId: targetSitterId,
-      totalAmount: amount,
+      totalAmount: finalOwnerCharge,
       startTime: start,
       endTime: end,
       houseLocationAddress: houseLocationAddress || null,
       houseLocationDetails: houseLocationDetails || {},
-      intakeQuestionnaire: intakeQuestionnaire || {},
+      intakeQuestionnaire: enrichedIntake,
       status: "PENDING",
     }).returning();
 
     await db.insert(bookingFinancialSnapshots).values({
       bookingId: newBooking[0].id,
-      baseRateApplied: rate.baseRate,
+      baseRateApplied: rawBaseRate,
       durationUnitMinutesApplied: rate.durationUnitMinutes,
       platformOwnerFeePercentageApplied: "0.05",
       platformSitterCommissionPercentageApplied: "0.20",
       fixedTransactionFeeApplied: 0,
-      calculatedBaseTotal: amount,
-      calculatedOwnerFee: Math.round(amount * 0.05),
-      calculatedSitterCommission: Math.round(amount * 0.20),
-      calculatedSitterPayout: Math.round(amount * 0.8),
-      calculatedTotalOwnerCharge: amount + Math.round(amount * 0.05),
-      calculatedNetPlatformRevenue: Math.round(amount * 0.05) + Math.round(amount * 0.20),
+      calculatedBaseTotal: baseAmount,
+      calculatedOwnerFee: ownerFee,
+      calculatedSitterCommission: Math.round(baseAmount * 0.20),
+      calculatedSitterPayout: Math.round(baseAmount * 0.8),
+      calculatedTotalOwnerCharge: finalOwnerCharge,
+      calculatedNetPlatformRevenue: Math.max(0, ownerFee + Math.round(baseAmount * 0.20) - discountCents),
       tipAmount: 0
     });
 
@@ -439,6 +488,21 @@ bookingsRouter.post("/", requireAuth, async (req: AuthRequest, res: Response) =>
       transferGroup,
       status: isCash ? "AUTHORIZED" : "PENDING",
     });
+
+    // Atomically record promo/referral redemption & mark any matching marketing subscriber as converted
+    if (promoValidation?.valid) {
+      await recordCheckoutCodeRedemption({
+        bookingId: newBooking[0].id,
+        userId: req.dbUser.id,
+        userEmail: req.dbUser.email,
+        validation: promoValidation,
+      });
+    }
+    markSubscriberConvertedOnBooking({
+      bookingId: newBooking[0].id,
+      userId: req.dbUser.id,
+      email: req.dbUser.email,
+    }).catch(() => {});
 
     // Link pets to booking
     if (normalizedPetIds.length > 0) {
@@ -490,7 +554,7 @@ bookingsRouter.post("/", requireAuth, async (req: AuthRequest, res: Response) =>
                   product_data: {
                     name: `Pet Sitting: ${modality}`,
                   },
-                  unit_amount: amount,
+                  unit_amount: Math.max(50, finalOwnerCharge),
                 },
                 quantity: 1,
               },
@@ -515,7 +579,7 @@ bookingsRouter.post("/", requireAuth, async (req: AuthRequest, res: Response) =>
       if (sitterRows.length > 0) {
         await NotificationService.onBookingCreated(newBooking[0], req.dbUser, sitterRows[0]);
         if (isCash) {
-          await NotificationService.onPaymentAction(newBooking[0].id, req.dbUser.id, targetSitterId, amount, "AUTHORIZED");
+          await NotificationService.onPaymentAction(newBooking[0].id, req.dbUser.id, targetSitterId, finalOwnerCharge, "AUTHORIZED");
         }
       }
     } catch (notifErr) {
@@ -527,6 +591,14 @@ bookingsRouter.post("/", requireAuth, async (req: AuthRequest, res: Response) =>
       checkoutUrl,
       paymentMethod: isCash ? "CASH" : "STRIPE",
       confirmed: isCash,
+      promoApplied: promoValidation?.valid
+        ? {
+            code: promoValidation.code,
+            codeType: promoValidation.codeType,
+            discountCents,
+            finalOwnerCharge,
+          }
+        : null,
       message: isCash ? "Booking confirmed with Cash on Service!" : "Booking created"
     });
   } catch (error: any) {

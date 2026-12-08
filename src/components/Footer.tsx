@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
 import { Link } from "react-router";
-import { Mail, ShieldCheck, Globe, Clock } from "lucide-react";
+import { Mail, ShieldCheck, Globe, Clock, CheckCircle2, ArrowRight, Loader2 } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
 import { useCurrency } from "../lib/CurrencyContext";
 import { useSiteConfig } from "../lib/SiteConfigContext";
+import { saveActivePromoCode } from "../lib/promoSessionStorage";
 
 export function Footer() {
   const { user, dbUser } = useAuth();
@@ -12,6 +13,56 @@ export function Footer() {
   const { siteConfig } = useSiteConfig();
   const { footer, theme } = siteConfig;
   const isSitterOrAdmin = dbUser?.role === "PET_SITTER" || dbUser?.role === "ADMIN";
+
+  const [subEmail, setSubEmail] = useState("");
+  const [subLoading, setSubLoading] = useState(false);
+  const [subStatus, setSubStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const handleFooterSubscribe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = subEmail.trim().toLowerCase();
+    if (!cleaned || !cleaned.includes("@")) {
+      setSubStatus({ type: "error", text: "Please enter a valid email address." });
+      return;
+    }
+    setSubLoading(true);
+    setSubStatus(null);
+    try {
+      const token =
+        (user && typeof user.getIdToken === "function" ? await user.getIdToken().catch(() => "") : "") ||
+        localStorage.getItem("pawshield_token") ||
+        "";
+      const res = await fetch("/api/marketing-automation/subscribe", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          email: cleaned,
+          name: dbUser?.name || user?.displayName || "",
+          source: "FOOTER_FORM",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setSubStatus({ type: "error", text: json?.error || "Unable to subscribe right now." });
+        return;
+      }
+      if (json?.promoCode) {
+        saveActivePromoCode(json.promoCode);
+      }
+      setSubEmail("");
+      setSubStatus({
+        type: "success",
+        text: json?.message || "Subscribed! Watch your inbox for welcome offers and booking reminders.",
+      });
+    } catch {
+      setSubStatus({ type: "error", text: "Network error. Please try again in a moment." });
+    } finally {
+      setSubLoading(false);
+    }
+  };
 
   return (
     <footer
@@ -23,6 +74,75 @@ export function Footer() {
       }}
     >
       <div className="container mx-auto px-4 py-12 max-w-6xl">
+        {/* Return Marketing Email Subscription Strip */}
+        <div
+          className="mb-10 rounded-2xl border p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+          style={{
+            borderColor: theme.borderColor,
+            backgroundColor: theme.sectionAltBg,
+          }}
+        >
+          <div className="max-w-xl">
+            <h3 className="text-sm font-bold" style={{ color: theme.textPrimary }}>
+              Unlock exclusive booking promos &amp; pet care reminders
+            </h3>
+            <p className="text-xs mt-1 leading-relaxed" style={{ color: theme.footerText }}>
+              Subscribe to receive your instant welcome discount code plus helpful return reminders when you&apos;re ready to book a verified sitter.
+            </p>
+          </div>
+          <div className="w-full lg:w-auto lg:min-w-[360px]">
+            <form onSubmit={handleFooterSubscribe} className="flex flex-col sm:flex-row gap-2">
+              <label htmlFor="footer-marketing-email" className="sr-only">
+                Email address for offers and return reminders
+              </label>
+              <input
+                id="footer-marketing-email"
+                type="email"
+                required
+                value={subEmail}
+                onChange={(e) => {
+                  setSubEmail(e.target.value);
+                  if (subStatus) setSubStatus(null);
+                }}
+                placeholder="Enter your email address"
+                className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border text-xs bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                style={{ borderColor: theme.borderColor }}
+              />
+              <button
+                type="submit"
+                disabled={subLoading}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-opacity hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                style={{
+                  backgroundColor: theme.primaryBtnBg,
+                  color: theme.primaryBtnText,
+                }}
+              >
+                {subLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Joining...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Get Offers</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
+            </form>
+            {subStatus && (
+              <p
+                className={`mt-2 text-xs flex items-center gap-1.5 ${
+                  subStatus.type === "success" ? "text-emerald-700 font-medium" : "text-rose-600"
+                }`}
+              >
+                {subStatus.type === "success" && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                <span>{subStatus.text}</span>
+              </p>
+            )}
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-10">
           {/* Brand Column */}
           <div className="space-y-3">
@@ -62,6 +182,15 @@ export function Footer() {
                   </Link>
                 </li>
               ))}
+              <li>
+                <Link
+                  to="/offers"
+                  className="hover:underline transition-colors font-medium"
+                  style={{ color: theme.brandPrimary }}
+                >
+                  Special Offers &amp; Promos
+                </Link>
+              </li>
               {user && isSitterOrAdmin && (
                 <>
                   <li>
@@ -142,6 +271,7 @@ export function Footer() {
           </p>
           <div className="flex flex-wrap items-center gap-4 sm:gap-6">
             <Link to="/search" className="hover:underline">Find Sitters</Link>
+            <Link to="/offers" className="hover:underline">Offers</Link>
             <Link to="/guides" className="hover:underline">Pet Care Guides</Link>
             <Link to="/blog" className="hover:underline">Blog &amp; News</Link>
             <Link to="/about" className="hover:underline">About</Link>

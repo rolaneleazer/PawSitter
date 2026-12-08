@@ -26,7 +26,8 @@ export type AdminSidebarIconKey =
   | "Server"
   | "Bell"
   | "ScrollText"
-  | "Newspaper";
+  | "Newspaper"
+  | "Mail";
 
 export interface CanonicalAdminNavItem {
   id: string;
@@ -164,6 +165,22 @@ export const CANONICAL_ADMIN_NAV_GROUPS: CanonicalAdminNavGroup[] = [
         iconKey: "Share2",
         badge: "₱250",
         badgeColor: "bg-emerald-100 text-emerald-800",
+      },
+      {
+        id: "promos",
+        defaultName: "Promos & Display Studio",
+        path: "/admin/promos",
+        iconKey: "Tag",
+        badge: "Codes",
+        badgeColor: "bg-emerald-100 text-emerald-800",
+      },
+      {
+        id: "email-automation",
+        defaultName: "Return Email Marketing",
+        path: "/admin/email-automation",
+        iconKey: "Mail",
+        badge: "Auto",
+        badgeColor: "bg-blue-100 text-blue-800",
       },
       {
         id: "google-analytics",
