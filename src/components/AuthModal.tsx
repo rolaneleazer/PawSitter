@@ -44,7 +44,6 @@ export function AuthModal({
     setSubmitting(true);
     try {
       await loginWithGoogle(role);
-      toast({ title: "Welcome!", description: "Signed in with Google successfully.", type: "success" });
       onSuccess?.();
       onClose();
     } catch (err: any) {
@@ -84,11 +83,9 @@ export function AuthModal({
     try {
       if (mode === "signin") {
         await loginWithEmail(email.trim(), password);
-        toast({ title: "Welcome Back!", description: `Signed in as ${email.trim()}`, type: "success" });
       } else {
         const compositeName = [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(" ");
         await registerWithEmail(email.trim(), password, compositeName, role, phone.trim() || undefined);
-        toast({ title: "Account Created!", description: "Your verified PawShield profile is ready.", type: "success" });
       }
       onSuccess?.();
       onClose();

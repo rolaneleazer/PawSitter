@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { db, pool } from "../db/index.ts";
 import { users } from "../db/schema.ts";
 import { adminAuth } from "../lib/firebase-admin.ts";
-import { verifySessionToken } from "../lib/server-auth.ts";
+import { verifySessionTokenAsync } from "../lib/server-auth.ts";
 import {
   CHAT_INTEREST_OPTIONS,
   type ChatConversationRecord,
@@ -101,15 +101,18 @@ async function verifyAdminWsToken(token: string): Promise<boolean> {
   if (!token) return false;
   let uid = "";
   let email = "";
-  try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    uid = decoded.uid;
-    email = (decoded.email || "").toLowerCase();
-  } catch {
-    const sessionUser = verifySessionToken(token);
-    if (!sessionUser) return false;
+  const sessionUser = await verifySessionTokenAsync(token);
+  if (sessionUser) {
     uid = sessionUser.uid;
     email = (sessionUser.email || "").toLowerCase();
+  } else {
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      uid = decoded.uid;
+      email = (decoded.email || "").toLowerCase();
+    } catch {
+      return false;
+    }
   }
   const superAdmins = ["rolanmolano77@gmail.com", "gitstackitsolution@gmail.com", "admin@pawshield.com"];
   if (superAdmins.includes(email)) return true;

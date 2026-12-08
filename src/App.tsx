@@ -77,13 +77,13 @@ import { BlogPostDetailPage } from "./pages/BlogPostDetailPage";
 
 export default function App() {
   return (
-    <AuthProvider>
-      <AdSenseProvider>
-        <CurrencyProvider>
-          <HomePageProvider>
-            <SiteConfigProvider>
-              <NotificationProvider>
-                <ToastProvider>
+    <ToastProvider>
+      <AuthProvider>
+        <AdSenseProvider>
+          <CurrencyProvider>
+            <HomePageProvider>
+              <SiteConfigProvider>
+                <NotificationProvider>
                   <GoogleConnectProvider>
                     <BrowserRouter>
                       <SeoHeadManager />
@@ -298,13 +298,13 @@ export default function App() {
                     </Route>
                   </Routes>
                   </BrowserRouter>
-                  </GoogleConnectProvider>
-                </ToastProvider>
-            </NotificationProvider>
+                </GoogleConnectProvider>
+              </NotificationProvider>
             </SiteConfigProvider>
           </HomePageProvider>
         </CurrencyProvider>
       </AdSenseProvider>
     </AuthProvider>
+    </ToastProvider>
   );
 }

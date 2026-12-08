@@ -99,6 +99,7 @@ export function AdminGoogleHubPage() {
   const [geo, setGeo] = useState<string>("PH");
   const [overview, setOverview] = useState<GoogleHubOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshingTrends, setRefreshingTrends] = useState(false);
 
   const getToken = useCallback(async () => {
@@ -108,6 +109,7 @@ export function AdminGoogleHubPage() {
   const loadOverview = useCallback(
     async (targetDays = days, targetGeo = geo) => {
       setLoading(true);
+      setLoadError(null);
       try {
         const token = await getToken();
         const qs = new URLSearchParams({ days: String(targetDays), geo: targetGeo });
@@ -118,7 +120,12 @@ export function AdminGoogleHubPage() {
           },
         });
         if (!res.ok) {
-          addToast("Failed to load Google Analytics, Search Console & Trends data", "error");
+          const errMsg =
+            res.status === 401
+              ? "Your admin session expired. Please sign in again."
+              : "Failed to load Google Analytics, Search Console & Trends data";
+          setLoadError(errMsg);
+          addToast(errMsg, "error");
           return;
         }
         const data = (await res.json()) as GoogleHubOverview;
@@ -130,7 +137,9 @@ export function AdminGoogleHubPage() {
           setGeo(data.geo);
         }
       } catch {
-        addToast("Network error loading unified Google hub", "error");
+        const errMsg = "Network error loading unified Google hub";
+        setLoadError(errMsg);
+        addToast(errMsg, "error");
       } finally {
         setLoading(false);
       }
@@ -265,8 +274,18 @@ export function AdminGoogleHubPage() {
           Loading unified analytics data...
         </div>
       ) : !overview ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-xs text-rose-600">
-          Unable to load dashboard data. Please refresh.
+        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
+          <p className="text-xs font-medium text-rose-600">
+            {loadError || "Unable to load dashboard data. Please refresh."}
+          </p>
+          <button
+            type="button"
+            onClick={() => loadOverview(days, geo)}
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
         </div>
       ) : activeTab === "analytics" ? (
         /* ================= TAB 1: PURE GOOGLE ANALYTICS 4 (SYNCED) ================= */

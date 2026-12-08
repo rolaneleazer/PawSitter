@@ -4,7 +4,12 @@ import { db } from "../db/index.ts";
 import { users, sitterProfiles } from "../db/schema.ts";
 import { getStripe } from "../lib/stripe.ts";
 import { eq } from "drizzle-orm";
-import { hashPassword, verifyPassword, generateSessionToken } from "../lib/server-auth.ts";
+import {
+  hashPassword,
+  verifyPassword,
+  generateSessionTokenAsync,
+  sanitizeAuthUser,
+} from "../lib/server-auth.ts";
 import { adminAuth } from "../lib/firebase-admin.ts";
 
 export const authRouter = Router();
@@ -44,8 +49,8 @@ authRouter.post("/login-email", async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Invalid email address or password. Please try again." });
     }
 
-    // Generate session token
-    const token = generateSessionToken({
+    // Generate durable 30-day session token (survives serverless cold starts)
+    const token = await generateSessionTokenAsync({
       id: user.id,
       uid: user.uid,
       email: user.email,
@@ -56,7 +61,7 @@ authRouter.post("/login-email", async (req: Request, res: Response) => {
     let customToken: string | null = null;
     try {
       customToken = await adminAuth.createCustomToken(user.uid);
-    } catch (tokenErr) {
+    } catch {
       // Firebase custom token creation optional
     }
 
@@ -64,7 +69,7 @@ authRouter.post("/login-email", async (req: Request, res: Response) => {
       success: true,
       token,
       customToken,
-      user
+      user: sanitizeAuthUser(user)
     });
   } catch (err: any) {
     console.error("Login email error:", err, "Cause:", err.cause);
@@ -118,7 +123,7 @@ authRouter.post("/register-email", async (req: Request, res: Response) => {
       }).onConflictDoNothing();
     }
 
-    const token = generateSessionToken({
+    const token = await generateSessionTokenAsync({
       id: newUser.id,
       uid: newUser.uid,
       email: newUser.email,
@@ -137,7 +142,7 @@ authRouter.post("/register-email", async (req: Request, res: Response) => {
       success: true,
       token,
       customToken,
-      user: newUser
+      user: sanitizeAuthUser(newUser)
     });
   } catch (err: any) {
     console.error("Register email error:", err);
@@ -176,82 +181,119 @@ authRouter.post("/change-password", requireAuth, async (req: AuthRequest, res: R
   }
 });
 
+// POST /api/auth/sync - Sync Firebase / Google Sign-In user & issue durable 30-day session token
 authRouter.post("/sync", requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { uid, email } = req.user!;
     const { role } = req.body; // allow setting role initially
 
-    // Basic validation
     if (role && !["PET_OWNER", "PET_SITTER"].includes(role)) {
       return res.status(400).json({ error: "Invalid role" });
     }
 
-    const existingUsers = await db.select().from(users).where(eq(users.uid, uid));
-    
-    if (existingUsers.length > 0) {
-      return res.json(existingUsers[0]);
-    }
+    let resolvedUser: any = null;
 
-    // Check if user was pre-provisioned by admin with their email
-    if (email) {
+    const existingUsers = await db.select().from(users).where(eq(users.uid, uid));
+    if (existingUsers.length > 0) {
+      resolvedUser = existingUsers[0];
+    } else if (email) {
+      // Check if user was pre-provisioned by admin with their email
       const existingByEmail = await db.select().from(users).where(eq(users.email, email.toLowerCase()));
       if (existingByEmail.length > 0) {
         const updated = await db.update(users)
           .set({ uid })
           .where(eq(users.id, existingByEmail[0].id))
           .returning();
-        return res.json(updated[0]);
+        resolvedUser = updated[0];
       }
     }
 
-    // Create Stripe customer/account based on role
-    let stripeCustomerId = null;
-    let stripeAccountId = null;
+    if (!resolvedUser) {
+      let stripeCustomerId = null;
+      let stripeAccountId = null;
 
-    try {
-      const stripe = getStripe();
-      if (role === "PET_OWNER" || !role) {
-        const customer = await stripe.customers.create({ email });
-        stripeCustomerId = customer.id;
-      } else if (role === "PET_SITTER") {
-        const account = await stripe.accounts.create({
-          type: "express",
-          email,
-          capabilities: {
-            transfers: { requested: true },
-          },
-        });
-        stripeAccountId = account.id;
+      try {
+        const stripe = getStripe();
+        if (role === "PET_OWNER" || !role) {
+          const customer = await stripe.customers.create({ email });
+          stripeCustomerId = customer.id;
+        } else if (role === "PET_SITTER") {
+          const account = await stripe.accounts.create({
+            type: "express",
+            email,
+            capabilities: {
+              transfers: { requested: true },
+            },
+          });
+          stripeAccountId = account.id;
+        }
+      } catch (stripeError) {
+        console.warn("Stripe initialization skipped or failed:", stripeError);
       }
-    } catch (stripeError) {
-      console.warn("Stripe initialization skipped or failed:", stripeError);
-      // We can continue without stripe IDs if keys aren't set up yet for local dev
+
+      const result = await db.insert(users)
+        .values({
+          uid,
+          email: email || "no-email@example.com",
+          role: role || "PET_OWNER",
+          stripeCustomerId,
+          stripeAccountId,
+        })
+        .onConflictDoUpdate({
+          target: users.uid,
+          set: { email: email || "no-email@example.com" },
+        })
+        .returning();
+
+      resolvedUser = result[0];
     }
 
-    const result = await db.insert(users)
-      .values({
-        uid,
-        email: email || "no-email@example.com",
-        role: role || "PET_OWNER",
-        stripeCustomerId,
-        stripeAccountId,
-      })
-      .onConflictDoUpdate({
-        target: users.uid,
-        set: { email: email || "no-email@example.com" },
-      })
-      .returning();
+    const token = await generateSessionTokenAsync({
+      id: resolvedUser.id,
+      uid: resolvedUser.uid,
+      email: resolvedUser.email,
+      role: resolvedUser.role,
+      name: resolvedUser.name || undefined,
+    });
 
-    res.json(result[0]);
+    res.json({
+      success: true,
+      token,
+      user: sanitizeAuthUser(resolvedUser),
+    });
   } catch (error: any) {
     console.error("Sync user error:", error);
     res.status(500).json({ error: "Failed to sync user", cause: error.message });
   }
 });
 
+// POST /api/auth/refresh-session - Exchange valid Firebase or session token for a fresh 30-day session token
+authRouter.post("/refresh-session", requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.dbUser) {
+      return res.status(404).json({ error: "User not found in DB" });
+    }
+    const token = await generateSessionTokenAsync({
+      id: req.dbUser.id,
+      uid: req.dbUser.uid,
+      email: req.dbUser.email,
+      role: req.dbUser.role,
+      name: req.dbUser.name || undefined,
+    });
+    res.json({
+      success: true,
+      token,
+      user: sanitizeAuthUser(req.dbUser),
+    });
+  } catch (err: any) {
+    console.error("Session refresh error:", err);
+    res.status(500).json({ error: "Failed to refresh session", cause: err.message });
+  }
+});
+
 authRouter.get("/me", requireAuth, async (req: AuthRequest, res: Response) => {
   if (req.dbUser) {
-    res.json(req.dbUser);
+    res.json(sanitizeAuthUser(req.dbUser));
   } else {
     res.status(404).json({ error: "User not found in DB" });
   }
@@ -273,7 +315,7 @@ authRouter.patch("/me/role", requireAuth, async (req: AuthRequest, res: Response
       .where(eq(users.id, req.dbUser!.id))
       .returning();
     
-    res.json(updated[0]);
+    res.json(sanitizeAuthUser(updated[0]));
   } catch (err: any) {
     res.status(500).json({ error: "Failed to update role", cause: err.message });
   }
@@ -297,7 +339,7 @@ authRouter.patch("/me/profile", requireAuth, async (req: AuthRequest, res: Respo
       .where(eq(users.id, req.dbUser!.id))
       .returning();
 
-    res.json({ success: true, user: updated[0] });
+    res.json({ success: true, user: sanitizeAuthUser(updated[0]) });
   } catch (err: any) {
     res.status(500).json({ error: "Failed to update profile", cause: err.message });
   }
