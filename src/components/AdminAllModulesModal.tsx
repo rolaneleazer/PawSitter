@@ -221,7 +221,7 @@ export function AdminAllModulesModal() {
               {pinnedItems.length}/{MAX_PINNED_ADMIN_MODULES} pinned
             </span>
             <span aria-hidden="true">·</span>
-            <span>Top 5 pinned &amp; most-used modules appear directly in your top bar</span>
+            <span>Top 4 pinned &amp; most-used modules appear directly in your top bar</span>
           </div>
           {hasUsage && (
             <button

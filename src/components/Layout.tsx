@@ -24,7 +24,6 @@ import { useState } from "react";
 import { Footer } from "./Footer";
 import { CookieConsentBanner } from "./CookieConsentBanner";
 import { NotificationBell } from "./NotificationBell";
-import { CurrencySelector } from "./CurrencySelector";
 import { BrandLogo } from "./BrandLogo";
 import { HomePageCustomizerModal } from "./HomePageCustomizerModal";
 import { CorePagesQuickEditDrawer } from "./CorePagesQuickEditDrawer";
@@ -118,11 +117,11 @@ export function Layout() {
             <BrandLogo showTagline={false} size="md" />
           </div>
 
-          {/* Center Zone: Clean 1-row Navigation */}
-          <nav className="hidden md:flex items-center gap-5 min-w-0">
+          {/* Center Zone: Clean 1-row Navigation (strictly bounded so it never overlaps Right Zone) */}
+          <nav className="hidden md:flex flex-1 min-w-0 overflow-hidden items-center justify-center gap-4 xl:gap-5 px-2">
             {isAdmin ? (
               <>
-                {topBarShortcuts.map((item, idx) => {
+                {topBarShortcuts.slice(0, 4).map((item, idx) => {
                   const active =
                     location.pathname === item.path ||
                     location.pathname.startsWith(`${item.path}/`);
@@ -131,27 +130,33 @@ export function Layout() {
                       key={item.id}
                       to={item.path}
                       title={`${item.displayName}${item.isPinned ? " (Pinned)" : " (Most Used)"}`}
-                      className={`group items-center gap-1.5 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors hover:opacity-90 ${
-                        idx >= 4 ? "hidden xl:inline-flex" : idx >= 3 ? "hidden lg:inline-flex" : "inline-flex"
+                      className={`group items-center gap-1.5 text-[13px] font-semibold whitespace-nowrap min-w-0 transition-colors hover:opacity-85 ${
+                        idx >= 3
+                          ? "hidden xl:inline-flex"
+                          : idx >= 2
+                          ? "hidden lg:inline-flex"
+                          : "inline-flex"
                       }`}
                       style={{
                         color: active ? theme.brandPrimary : theme.headerText,
                       }}
                     >
                       {item.isPinned && (
-                        <Pin className="w-3 h-3 shrink-0 opacity-65 text-teal-600" />
+                        <Pin className="w-3 h-3 shrink-0 opacity-70 text-teal-600" />
                       )}
-                      <span className="max-w-[145px] truncate">{item.displayName}</span>
+                      <span className="max-w-[128px] xl:max-w-[140px] truncate">
+                        {item.displayName}
+                      </span>
                     </Link>
                   );
                 })}
                 {isAdminRoute && (
                   <Link
                     to="/"
-                    className="hidden xl:inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 whitespace-nowrap shrink-0 pl-2 border-l border-slate-200"
+                    className="hidden 2xl:inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 whitespace-nowrap shrink-0 pl-3 border-l border-slate-200"
                     title="View public storefront"
                   >
-                    <Globe className="w-3.5 h-3.5" />
+                    <Globe className="w-3.5 h-3.5 shrink-0" />
                     <span>Public Site</span>
                   </Link>
                 )}
@@ -209,10 +214,8 @@ export function Layout() {
             )}
           </nav>
 
-          {/* Right Zone: Currency, Notifications, Primary CTA / Admin All-Access Button & Auth */}
+          {/* Right Zone: Notifications, Primary CTA / Admin All-Access Button & Auth */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <CurrencySelector variant="header" />
-
             {user && <NotificationBell />}
 
             {isAdmin ? (
